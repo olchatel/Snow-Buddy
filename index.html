@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snow Buddy</title>
+<meta name="description" content="Snow depth, new snow, snowpack and 7-day snow forecasts for SNOTEL, BC and Alberta stations.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#2C3E50">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='18 18 72 72'%3E%3Crect x='18' y='18' width='72' height='72' rx='14' fill='%232C3E50'/%3E%3Cg stroke='%23fff' stroke-width='5' stroke-linecap='round' fill='none'%3E%3Cpath d='M54 30v48M47 36l7 7 7-7M47 72l7-7 7 7'/%3E%3Cpath d='M54 30v48M47 36l7 7 7-7M47 72l7-7 7 7' transform='rotate(60 54 54)'/%3E%3Cpath d='M54 30v48M47 36l7 7 7-7M47 72l7-7 7 7' transform='rotate(120 54 54)'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the Snow Buddy Android app, widened for a PC: quick, factual, numbers first
+   IDEA: the app's map of station bubbles, with a sortable station board beside it
+   PICTURE: the full-height map with coloured, labelled station bubbles and data layers
+   COLOUR and TYPE: the app's slate header #2C3E50, snow blue #1E88E5, orange accent; Roboto
+   LAYOUT: header with tabs and region, per-tab control strip, map left, station board right, station drawer */
+:root{color-scheme:light dark;
+ --bg:light-dark(#eef3f8,#0f161e);--surf:light-dark(#ffffff,#18222d);--surf2:light-dark(#f4f7fb,#1f2b38);
+ --ink:light-dark(#1b2530,#e8eef5);--mute:light-dark(#5b6876,#9fb0c2);--line:light-dark(#dbe3ec,#2b3a4a);
+ --pri:light-dark(#1E88E5,#64B5F6);--pric:light-dark(#dcebfa,#1c3a5a);--slate:#2C3E50;--acc:#F57C00;--red:#E53935;--err:light-dark(#c62828,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Roboto,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+a{color:var(--pri)}
+/* header */
+.top{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;background:var(--slate);color:#fff;padding:6px 12px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:19px;margin-right:6px}
+.brand svg{width:32px;height:32px;border-radius:8px;flex:none}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav button{background:none;border:0;color:#c9d6e3;height:40px;padding:0 13px;border-radius:8px;font-weight:500;display:flex;align-items:center;gap:7px}
+nav button svg{width:18px;height:18px}
+nav button:hover{background:rgba(255,255,255,.08);color:#fff}
+nav button[aria-current=page]{background:rgba(100,181,246,.22);color:#fff}
+.tr{margin-left:auto;display:flex;gap:8px;align-items:center}
+.top select,.top .ib{height:36px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;padding:0 10px}
+.top select option{color:#1b2530}
+.ib{display:inline-flex;align-items:center;gap:6px}
+.ib svg{width:18px;height:18px}
+#prog{height:3px;background:var(--pric);position:relative;overflow:hidden}
+#prog i{position:absolute;inset:0 auto 0 0;width:0;background:var(--pri);transition:width .3s}
+#prog.busy i{width:30%!important;animation:slide 1.2s linear infinite}
+@keyframes slide{from{left:-30%}to{left:100%}}
+/* control strip */
+.strip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:8px 14px;background:var(--surf);border-bottom:1px solid var(--line)}
+.strip label.sl{display:flex;align-items:center;gap:10px;font-weight:500}
+.strip label.sl b{color:var(--pri);min-width:9.5em}
+input[type=range]{accent-color:var(--pri);width:220px;height:28px}
+.chip{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--surf);display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--pric);border-color:var(--pri);color:var(--ink)}
+.chip svg{width:16px;height:16px}
+.strip select{height:32px;border-radius:8px;border:1px solid var(--line);background:var(--surf);padding:0 8px}
+#status{color:var(--mute);font-size:12.5px;margin-left:auto}
+.warnbar{background:#fdecea;color:#8a1c14;padding:4px 14px;font-size:13px}
+/* main */
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) clamp(380px,34vw,560px);grid-template-rows:minmax(0,1fr);min-height:0}
+main.noside{grid-template-columns:minmax(0,1fr) 0}
+main.noside aside{display:none}
+#sideBtn{right:0;top:50%;transform:translateY(-50%);height:96px;width:30px;border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;background:var(--surf);color:var(--ink);box-shadow:-2px 2px 10px rgba(0,0,0,.2);display:flex;align-items:center;justify-content:center;padding:0;z-index:850}
+#sideBtn svg{width:18px;height:18px;transition:transform .2s}
+main:not(.noside) #sideBtn svg{transform:rotate(180deg)}
+#sideBtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#mapwrap{position:relative;min-height:0}
+#map{position:absolute;inset:0;background:var(--surf2)}
+.fl{position:absolute;z-index:800}
+.card{background:var(--surf);color:var(--ink);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.22);border:1px solid var(--line)}
+#legend{left:10px;top:10px;max-width:190px;font-size:12px}
+#legend summary{cursor:pointer;padding:6px 10px;font-weight:700;list-style:none;display:flex;justify-content:space-between;gap:10px}
+#legend summary::after{content:"▸"}#legend[open] summary::after{content:"▾"}
+#legend .lb{padding:0 10px 8px;max-height:60vh;overflow:auto}
+.lt{font-weight:500;margin:6px 0 3px}
+.lr{display:flex;align-items:center;gap:6px;margin:1px 0}
+.dot{width:11px;height:11px;border-radius:50%;flex:none;border:1px solid rgba(0,0,0,.25)}
+.sq{width:16px;height:11px;flex:none}
+.lb img.leg{max-width:100%;display:block}
+#layersBtn{right:10px;top:10px;height:40px;padding:0 14px;border-radius:12px;border:0;background:var(--surf);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.25);font-weight:500;display:flex;gap:8px;align-items:center}
+#layers{right:10px;top:58px;width:340px;max-height:calc(100% - 70px);overflow:auto;padding:14px 16px}
+#layers h3{margin:0 0 8px;font-size:18px}
+.sec{border-top:1px solid var(--line);padding:10px 0 6px;margin-top:6px}
+.sh{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.note{color:var(--mute);font-size:12px;margin:6px 0}
+.sw{position:relative;width:40px;height:24px;flex:none}
+.sw input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer}
+.sw span{position:absolute;inset:0;border-radius:12px;background:#b8c4d0;transition:.2s;pointer-events:none}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked+span{background:var(--pri)}.sw input:checked+span::after{left:19px}
+.sw input:focus-visible+span{outline:2px solid var(--pri);outline-offset:2px}
+.op{display:flex;align-items:center;gap:8px;font-size:12.5px}.op input{width:auto;flex:1}
+#card{left:50%;bottom:30px;transform:translateX(-50%);width:min(460px,calc(100% - 20px));padding:12px 14px}
+#card .x,.drawer .x{position:absolute;right:8px;top:8px;width:36px;height:36px;border-radius:50%;border:0;background:transparent;font-size:20px;color:var(--mute)}
+#card h4{margin:0 34px 2px 0;font-size:17px}
+.sub{color:var(--mute);font-size:12.5px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;border:0;background:var(--pric);color:var(--ink);font-weight:500;text-decoration:none}
+.btn.pri{background:var(--pri);color:#fff}
+.camimg{width:100%;border-radius:10px;margin:8px 0;display:block;background:var(--surf2);min-height:60px}
+#credits{left:0;bottom:0;font-size:11px;background:rgba(255,255,255,.8);color:#333;padding:1px 6px;max-width:70%;z-index:790}
+.leaflet-control-attribution{display:none}
+#player{left:50%;bottom:30px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 12px}
+#player input{width:200px}
+/* bubbles */
+.bub{position:absolute;transform:translate(-50%,-50%);border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11.5px/1 "Roboto Condensed",Roboto,sans-serif;border:1px solid rgba(0,0,0,.35);box-shadow:0 1px 2px rgba(0,0,0,.35);cursor:pointer;white-space:nowrap}
+.bub.old{opacity:.45}
+.cam{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:#263238;border:2px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:pointer}
+.cam svg{width:14px;height:14px}
+.leaflet-tooltip{font:13px Roboto,sans-serif}
+/* side board */
+aside{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--surf);min-height:0;overflow:hidden}
+.ah{padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+.ah h2{margin:0 0 6px;font-size:19px;line-height:1.2;text-wrap:balance}
+.ah .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ah input[type=search]{flex:1;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--surf2);padding:0 10px;min-width:140px}
+.ah label{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:13px;cursor:pointer}
+.tbl{flex:1;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{position:sticky;top:0;z-index:1;background:var(--surf2);color:var(--mute);font-weight:700;font-size:12.5px;text-align:right;padding:8px 6px;cursor:pointer;white-space:nowrap;user-select:none;border-bottom:1px solid var(--line)}
+td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;padding-left:14px}
+td:first-child{white-space:normal}
+td:first-child b{font-weight:500;color:var(--pri)}
+td small{display:block;color:var(--mute);font-size:11.5px}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--surf2)}
+.vb{display:inline-flex;align-items:center;gap:5px;font-weight:700}
+.vb i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.pill{display:inline-block;min-width:44px;text-align:center;border-radius:6px;padding:1px 6px;font-weight:700}
+.warm{color:var(--red)}
+.empty{padding:26px 14px;color:var(--mute);text-align:center}
+/* pages */
+#page{flex:1;overflow:auto;display:none}
+.pg{max-width:980px;margin:0 auto;padding:20px 18px 40px}
+.pg h2{font-size:26px;margin:4px 0 10px}
+.pg .card{padding:0;overflow:hidden}
+.about p,.about li{max-width:72ch}
+.about .warnp{color:var(--err);font-weight:500}
+/* drawer */
+.drawer{position:fixed;right:0;top:var(--hh,52px);bottom:0;width:min(600px,100%);background:var(--bg);z-index:1500;display:flex;flex-direction:column;box-shadow:-10px 0 28px rgba(0,0,0,.28)}
+.drawer[hidden]{display:none}
+.dh{background:var(--slate);color:#fff;padding:12px 100px 12px 16px;position:relative}
+.dh h3{margin:0;font-size:21px}
+.dh .sub{color:#c9d6e3}
+.dh .x{color:#fff!important;top:10px!important}
+#fav{position:absolute;right:52px;top:10px;width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:#fff}
+#fav svg{width:22px;height:22px}
+.stats{display:flex;justify-content:space-around;gap:6px;padding:10px 10px 8px;background:var(--surf);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.st{text-align:center;min-width:64px}.st b{display:block;font-size:19px}.st span{font-size:11.5px;color:var(--mute)}
+.dtabs{display:flex;background:var(--surf);border-bottom:1px solid var(--line)}
+.dtabs button{flex:1;height:44px;border:0;background:none;font-weight:500;color:var(--mute);border-bottom:3px solid transparent}
+.dtabs button[aria-selected=true]{color:var(--pri);border-bottom-color:var(--pri)}
+.dbody{flex:1;overflow:auto;padding:12px}
+.out{background:var(--pric);border-radius:14px;padding:14px;text-align:center}
+.out h4{margin:0;font-size:19px}
+.bigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+.big b{display:block;font-size:22px;color:var(--pri)}.big span{font-size:12px}
+.pc{background:var(--surf);border-radius:12px;padding:10px 12px;margin-top:8px;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:4px 10px;align-items:center;cursor:pointer;border:1px solid var(--line)}
+.pc .ic svg{width:34px;height:34px}
+.pc .nm{font-weight:700}
+.pc .tp{text-align:right}.pc .tp b{font-size:20px;display:block}
+.pc .wd,.pc .dt{grid-column:2/4;font-size:12.5px;color:var(--mute)}
+.pc .dt{color:var(--ink);display:none}.pc.open .dt{display:block}
+.sn{display:inline-block;background:#1E88E5;color:#fff;font-weight:500;font-size:12.5px;border-radius:12px;padding:1px 10px;margin-top:3px}
+.cc{background:var(--surf);border-radius:12px;padding:12px;margin-top:12px;border:1px solid var(--line)}
+.cc h5{margin:0 0 4px;font-size:14px}
+.fig{position:relative;height:200px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig text{fill:var(--mute);font-size:10.5px}
+.tip{position:absolute;pointer-events:none;background:var(--surf);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.2);white-space:nowrap;display:none;z-index:2}
+.keys{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:4px}
+.keys i{display:inline-block;width:16px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:4px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.center{display:flex;justify-content:center;padding:40px;color:var(--mute)}
+@media (max-width:1000px){
+ body{overflow:auto;display:block}
+ #sideBtn{top:auto;bottom:70px;transform:none}
+ main{display:block}
+ #mapwrap{height:62vh}
+ aside{border-left:0;max-height:none}
+ .tbl{overflow:visible}
+ main.noside aside{display:none}
+ #layers{width:calc(100% - 20px)}
+ .tr{margin-left:0}
+}
+@media (max-width:560px){nav button span{display:none}input[type=range]{width:150px}.bigs{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){#prog.busy i{animation:none;width:100%!important;opacity:.5}*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top" id="hdr">
+  <div class="brand">
+    <svg viewBox="18 18 72 72" aria-hidden="true"><defs><clipPath id="lc"><rect x="18" y="18" width="72" height="72" rx="14"/></clipPath></defs>
+      <g clip-path="url(#lc)"><rect x="0" y="0" width="108" height="108" fill="#2C3E50"/><path d="M0 86 30 56 44 68 66 42 108 82V108H0Z" fill="#3E5A73"/></g>
+      <g stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"><path id="arm" d="M54 30v48M47 36l7 7 7-7M47 72l7-7 7 7"/><use href="#arm" transform="rotate(60 54 54)"/><use href="#arm" transform="rotate(120 54 54)"/></g></svg>
+    Snow Buddy
+  </div>
+  <nav id="nav" aria-label="Tabs">
+    <button data-tab="pack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18l6-9 4 5 3-4 5 8z"/><path d="M8 11l1-2 2 2"/></svg><span>Snowpack</span></button>
+    <button data-tab="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/></svg><span>New Snow</span></button>
+    <button data-tab="fc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 16a4 4 0 1 1 1-7.9A5 5 0 0 1 18 9a3.5 3.5 0 0 1 0 7z"/><path d="M9 20h.01M13 20h.01M17 20h.01"/></svg><span>Forecast</span></button>
+    <button data-tab="fav"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.5-9.2C1 8.2 3.4 5 6.6 5c2 0 3.4 1 5.4 3 2-2 3.4-3 5.4-3 3.2 0 5.6 3.2 4.1 6.8C19.5 16.4 12 21 12 21z"/></svg><span>Favorites</span></button>
+    <button data-tab="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01" stroke-linecap="round"/></svg><span>About</span></button>
+  </nav>
+  <div class="tr">
+    <select id="region" aria-label="State or province"></select>
+    <button class="ib" id="units" title="Switch units">US units</button>
+    <button class="ib" id="refresh" title="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Refresh</button>
+  </div>
+</header>
+<div id="prog"><i></i></div>
+<div class="strip" id="strip"></div>
+<div class="warnbar" id="warn" hidden></div>
+<main id="main" class="noside">
+  <section id="mapwrap">
+    <div id="map"></div>
+    <details class="fl card" id="legend"><summary>Legend</summary><div class="lb" id="legendBody"></div></details>
+    <button class="fl" id="layersBtn" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/></svg>Layers</button>
+    <div class="fl card" id="layers" hidden></div>
+    <div class="fl card" id="card" hidden></div>
+    <div class="fl card" id="player" hidden></div>
+    <div class="fl" id="credits"></div>
+    <button class="fl" id="sideBtn" aria-controls="side" aria-expanded="false" title="Show station list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span>Station list</span></button>
+  </section>
+  <aside id="side">
+    <div class="ah">
+      <h2 id="sumtitle">Loading stations…</h2>
+      <div class="row"><input type="search" id="q" placeholder="Search stations" aria-label="Search stations"><label><input type="checkbox" id="inview"> In map view</label></div>
+    </div>
+    <div class="tbl"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div>
+  </aside>
+</main>
+<section id="page"></section>
+<div class="drawer" id="detail" hidden>
+  <div class="dh"><h3 id="dname"></h3><div class="sub" id="dmeta"></div>
+    <button id="fav" aria-label="Add favorite"></button><button class="x" id="dclose" aria-label="Close">×</button></div>
+  <div class="stats" id="dstats"></div>
+  <div class="dtabs" role="tablist"><button data-d="fc" aria-selected="true">Forecast</button><button data-d="hist" aria-selected="false">History</button></div>
+  <div class="dbody" id="dbody"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+'use strict';
+/* ================================================================ basics */
+const API='https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/';
+const GEOMET='https://geo.weather.gc.ca/geomet';
+const SNOW_SVC='https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer';
+const NDFD='https://digital.weather.gov/ndfd.conus/wms';
+const IEM='https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
+const REGIONS=[['AK','Alaska'],['AZ','Arizona'],['CA','California'],['CO','Colorado'],['ID','Idaho'],['MT','Montana'],['NM','New Mexico'],['NV','Nevada'],['OR','Oregon'],['SD','South Dakota'],['UT','Utah'],['WA','Washington'],['WY','Wyoming'],['BC','British Columbia'],['AB','Alberta'],['*','All West + BC + AB (slow)']];
+const RNAME=Object.fromEntries(REGIONS);
+const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon": -116.15476, "page": "https://brundage.com/live-cams/", "img": "https://brundage.com/webcam/snowcam.jpg?1796052870", "credit": "Brundage Ski Area", "ok": true, "elev": 6050, "uphill": "Allowed", "uphillUrl": "https://brundage.com/on-the-mountain/winter/uphill-travel-policy/"}, {"name": "Brundage Summit Cam", "state": "ID", "lat": 44.99908, "lon": -116.13305, "page": "https://www.cryogars.com/weather-station-data/cryogars-weather", "img": "https://tvanderweide.github.io/cryogars-wx/cam/BrundageWx_2.jpg?v=59184226b0d9", "credit": "BSU Cryogars", "ok": true, "elev": 7360, "uphill": "Allowed", "uphillUrl": "https://brundage.com/on-the-mountain/winter/uphill-travel-policy/"}, {"name": "Bogus Basin Snow Cam", "state": "ID", "lat": 43.76546, "lon": -116.1009, "page": "https://bogusbasin.org/your-mountain/conditions-webcams/", "img": "https://photos.bogusbasin.org/boguscreek.php", "credit": "Bogus Basin", "ok": true, "elev": 6250, "uphill": "Allowed", "uphillUrl": "https://bogusbasin.org/your-mountain/trails-grooming/"}, {"name": "Tamarack Snow Cam", "state": "ID", "lat": 44.68162, "lon": -116.14797, "page": "https://tamarackidaho.com/about/webcams", "img": "https://www.youtube.com/watch?v=0RzvG2LDymc", "credit": "Tamarack Resort", "ok": true, "elev": 6600, "uphill": "Allowed", "uphillUrl": "https://tamarackidaho.com/resort-policies/winter-uphill-travel-policy"}, {"name": "Soldier Mountain Snow Cam", "state": "ID", "lat": 43.48439, "lon": -114.82909, "page": "https://soldiermountain.com/snowcam/", "img": "https://soldiermountain.com/webcam/webcam/soldiermtncam.jpg?v=1796063404", "credit": "Soldier Mountain", "ok": true, "elev": 5800, "uphill": "Allowed", "uphillUrl": "https://soldiermountain.com/safety-first/"}, {"name": "Sun Valley Snow Stake", "state": "ID", "lat": 43.66103, "lon": -114.40409, "page": "https://www.sunvalley.com/the-mountain/web-cams", "img": "https://b16.hdrelay.com/camera/9d9a56b7-bf9e-4162-be9c-06c42ca208ff/snapshot", "credit": "Sun Valley", "ok": false, "elev": 8900, "uphill": "Allowed", "uphillUrl": "https://www.sunvalley.com/the-mountain/after-hours-access/"}, {"name": "Galena Lodge Snow Stake", "state": "ID", "lat": 43.87241, "lon": -114.65545, "page": "https://bcrd.org/webcams/#galena", "img": "https://altserver.bcrd.org/galena_cams/stake.php?w=1410", "credit": "BCRD", "ok": true, "elev": 7300, "uphill": null, "uphillUrl": null}, {"name": "Stanley Cam", "state": "ID", "lat": 44.21922, "lon": -114.93397, "page": "https://www.sawtoothcamera.com/fullsize.html", "img": "https://www.sawtoothcamera.com/sawcam2/image.jpg", "credit": "Sawtooth Camera", "ok": true, "elev": 6200, "uphill": null, "uphillUrl": null}, {"name": "Pomerelle Cam", "state": "ID", "lat": 42.31799, "lon": -113.60775, "page": "https://www.pomerelle.com/conditions", "img": "https://www.youtube.com/watch?v=uM-oftYVFGA", "credit": "Pomerelle Mountain", "ok": true, "elev": 7700, "uphill": null, "uphillUrl": null}, {"name": "Grand Targhee Cam", "state": "WY", "lat": 43.78873, "lon": -110.95735, "page": "https://www.grandtarghee.com/mountain/reports-hours/webcams", "img": "https://www.youtube.com/watch?v=B4KTi91qL-4", "credit": "Grand Targhee", "ok": true, "elev": 7900, "uphill": "Allowed", "uphillUrl": "https://www.grandtarghee.com/the-mountain/safety/uphill-policy/"}, {"name": "Driggs Cam", "state": "ID", "lat": 43.72333, "lon": -111.11156, "page": "https://www.grandtarghee.com/mountain/reports-hours/webcams", "img": "https://www.youtube.com/watch?v=qi6QKB-sJRI", "credit": "SeeJH", "ok": true, "elev": 6100, "uphill": null, "uphillUrl": null}, {"name": "Jackson Hole Cam", "state": "WY", "lat": 43.59401, "lon": -110.84819, "page": "https://www.jacksonhole.com/live-mountain-cams", "img": "https://www.youtube.com/watch?v=cOcHcIDbi1o", "credit": "Jackson Hole Mountain Resort", "ok": true, "elev": 7900, "uphill": "Not allowed", "uphillUrl": "https://www.jacksonhole.com/safety.html"}, {"name": "Jackson Hole Mountain View", "state": "WY", "lat": 43.58224, "lon": -110.82233, "page": "https://www.jacksonhole.com/live-mountain-cams", "img": "https://cams.jacksonhole.com/webcam/SouthHoback.jpg", "credit": "Jackson Hole Mountain Resort", "ok": true, "elev": 6300, "uphill": "Not allowed", "uphillUrl": "https://www.jacksonhole.com/safety.html"}, {"name": "Big Sky Andesite View", "state": "MT", "lat": 45.27211, "lon": -111.39508, "page": "https://www.bigskyresort.com/current-conditions/webcams", "img": "https://www.youtube.com/watch?v=dMr-Jt_K3Cc", "credit": "Big Sky Resort", "ok": true, "elev": 8700, "uphill": "Allowed", "uphillUrl": "https://bigskyresort.com/alpine-touring-uphill-ski-travel-and-skinning-policy"}, {"name": "Pebble Creek Cam", "state": "ID", "lat": 42.77882, "lon": -112.15935, "page": "https://pebblecreekskiarea.com/the-mountain/webcam/", "img": "https://www.youtube.com/watch?v=cx7MeSc3VG4", "credit": "Pebble Creek Ski Area", "ok": true, "elev": 6650, "uphill": "Allowed", "uphillUrl": "https://pebblecreekskiarea.com/policies/"}, {"name": "Alta Snow Stake", "state": "UT", "lat": 40.58762, "lon": -111.6378, "page": "https://www.alta.com/weather", "img": "https://alta-webcams.sfo3.cdn.digitaloceanspaces.com/Collins_Snow_Stake.jpg", "credit": "Alta", "ok": true, "elev": 8500, "uphill": "Pre/post-season only", "uphillUrl": "https://www.alta.com/uphill-travel"}, {"name": "Snowbasin Stake", "state": "UT", "lat": 41.21479, "lon": -111.85868, "page": "https://www.snowbasin.com/the-mountain/web-cams/", "img": null, "credit": "Snowbasin", "ok": false, "elev": 6400, "uphill": "Allowed", "uphillUrl": "https://www.snowbasin.com/the-mountain/uphill-travel/"}, {"name": "Snow Bird Stake", "state": "UT", "lat": 40.58018, "lon": -111.65693, "page": "https://www.snowbird.com/the-mountain/webcams/view-all-webcams/", "img": "https://b15.hdrelay.com/camera/8611e276-7ee5-42c0-b8cd-d9e1890e1cd4/snapshot", "credit": "Snowbird", "ok": false, "elev": 8000, "uphill": "Pre/post-season only", "uphillUrl": "https://www.snowbird.com/mountain-safety/"}, {"name": "Schweitzer Resort", "state": "ID", "lat": 48.36865, "lon": -116.62403, "page": "https://www.schweitzer.com/mountain-info/webcam", "img": "https://www.youtube.com/watch?v=aanmce5KMZI", "credit": "Schweitzer", "ok": true, "elev": 4700, "uphill": "Not allowed", "uphillUrl": "https://www.schweitzer.com/discover/policies/"}];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const DEF={tab:'pack',region:'CO',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
+  snow:{on:true,src:'snodas',field:'depth',op:.7},
+  fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
+  cams:true,avy:false,favs:{},view:null,inview:false,sort:{},legend:true};
+const S=Object.assign(JSON.parse(JSON.stringify(DEF)),store.get('sb2',{}));
+for(const k of ['snow','fcl'])S[k]=Object.assign({},DEF[k],S[k]||{});
+if(!RNAME[S.region])S.region='CO';
+const save=()=>store.set('sb2',S);
+const pad=n=>String(n).padStart(2,'0');
+const dstr=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+/* "YYYY-MM-DD HH:mm" (station standard time) as a plain number; only differences and wall-clock parts are used */
+const parseT=s=>Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10),+(s.slice(11,13)||0),+(s.slice(14,16)||0));
+const H=3600e3,D=864e5;
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],DOWL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtLast(t,tz){if(t==null)return'—';const d=new Date(t),now=new Date(Date.now()+tz*H);let h=d.getUTCHours();const ap=h<12?'am':'pm';h=h%12||12;
+  const same=d.getUTCFullYear()===now.getUTCFullYear()&&d.getUTCMonth()===now.getUTCMonth()&&d.getUTCDate()===now.getUTCDate();
+  return(same?'':DOW[d.getUTCDay()]+' ')+h+ap}
+
+/* ================================================================ units */
+const M=()=>S.metric;
+const uL=()=>M()?'cm':'in';
+const len=(v,dec=0)=>v==null?'—':(M()?v*2.54:v).toFixed(dec);
+const lenTrace=v=>v==null?'—':(v>0&&v<.5?'<1':len(v));
+const tmp=f=>f==null?'—':String(Math.round(M()?(f-32)*5/9:f));
+const uT=()=>M()?'°C':'°F';
+const wnd=m=>m==null?'—':String(Math.round(M()?m*1.609:m));
+const uW=()=>M()?'km/h':'mph';
+const elev=ft=>ft==null?'—':(M()?Math.round(ft*.3048).toLocaleString()+' m':Math.round(ft).toLocaleString()+' ft');
+const compass=d=>['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.floor(d/22.5+.5)%16];
+
+/* ================================================================ colours (from the Android app) */
+const snowColor=v=>v==null?'#BDBDBD':v<.5?'#8E8E8E':v<2?'#90CAF9':v<4?'#42A5F5':v<8?'#3949AB':v<12?'#7B1FA2':v<18?'#C2185B':'#880E4F';
+const SNOW_LEGEND=[['0',0],['1',1],['2',2],['4',4],['8',8],['12',12],['18+',20]];
+const depthColor=v=>v==null?'#BDBDBD':v<10?'#A8D8FF':v<20?'#0091FF':v<30?'#8BDB6F':'#00C853';
+const tempColor=f=>f==null?'#BDBDBD':f<0?'#6A1B9A':f<15?'#1E5BD8':f<28?'#64B5F6':f<33?'#B2EBF2':f<40?'#FFCA28':'#E53935';
+const windColor=m=>m==null?'#BDBDBD':m<5?'#C8E6C9':m<15?'#66BB6A':m<25?'#FFCA28':m<35?'#FB8C00':'#D32F2F';
+const pctColor=p=>p==null?'#BDBDBD':p<50?'#B5452C':p<70?'#E08A3C':p<90?'#F2CF5B':p<110?'#E8EEF5':p<130?'#8CC8FF':p<150?'#3C8BE0':'#2A46B8';
+const textOn=hex=>{const n=parseInt(hex.slice(1),16);return(.299*(n>>16&255)+.587*(n>>8&255)+.114*(n&255))>150?'#1A1A1A':'#FFFFFF'};
+const DANGER={low:[1,'#50B848'],moderate:[2,'#FFF300'],considerable:[3,'#F7941E'],high:[4,'#ED1C24'],extreme:[5,'#231F20']};
+const AVY_SCALE=[['1 Low','#50B848'],['2 Moderate','#FFF300'],['3 Considerable','#F7941E'],['4 High','#ED1C24'],['5 Extreme','#231F20'],['No rating','#888888']];
+
+/* ================================================================ network */
+let fails=0;
+async function getJSON(url,{timeout=90000,tries=2,opt}={}){
+  for(let i=0;i<tries;i++){
+    const ac=new AbortController(),to=setTimeout(()=>ac.abort(),timeout);
+    try{const r=await fetch(url,Object.assign({signal:ac.signal},opt||{}));if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}
+    catch(e){if(i===tries-1)throw e;await new Promise(r=>setTimeout(r,800*(i+1)))}
+    finally{clearTimeout(to)}
+  }
+}
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const it=items[i++];try{await fn(it)}catch(e){fails++}}}))}
+const chunk=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o};
+let busy=0,sideOpen=false;
+function setBusy(d){busy+=d;$('prog').classList.toggle('busy',busy>0)}
+
+/* ================================================================ stations + readings */
+let stations=[],byId={},series={},med={},loadedRegion=null,updatedAt=null,loading=false;
+const isCA=s=>s.net==='MSNT';
+async function getStations(r){
+  const key='sb2-st-'+r,c=store.get(key,null);
+  if(c&&Date.now()-c.t<7*D&&c.s.length)return c.s;
+  const trip=r==='*'?'*:*:SNTL,*:*:SNTLT,*:BC:MSNT,*:AB:MSNT':(r==='BC'||r==='AB')?`*:${r}:MSNT`:`*:${r}:SNTL,*:${r}:SNTLT`;
+  const j=await getJSON(API+'stations?stationTriplets='+trip+'&activeOnly=true&returnForecastPointMetadata=false&returnReservoirMetadata=false&returnStationElements=false');
+  const s=j.filter(x=>x.latitude!=null&&x.longitude!=null).map(x=>({id:x.stationTriplet,n:String(x.name||'').trim(),r:x.stateCode,net:x.networkCode,e:Math.round(+x.elevation||0),lat:+x.latitude,lon:+x.longitude,tz:x.dataTimeZone!=null?+x.dataTimeZone:-8}))
+    .sort((a,b)=>a.n.localeCompare(b.n));
+  store.set(key,{t:Date.now(),s});return s;
+}
+const vals=el=>(el&&el.values||[]).filter(x=>x.value!=null).map(x=>[parseT(x.date),x.value]);
+const els=rec=>{const o={};for(const e of rec.data||[])o[e.stationElement.elementCode]=e;return o};
+async function fetchHourly(list,onPart){
+  const now=new Date(),b=dstr(addDays(now,-11))+' 00:00',e=dstr(addDays(now,1))+' 23:59';
+  await pool(chunk(list.map(s=>s.id),30),5,async ids=>{
+    const d=await getJSON(API+'data?stationTriplets='+ids.join(',')+'&elements=SNWD,WTEQ,TOBS,WSPDV,WDIRV&duration=HOURLY&beginDate='+encodeURIComponent(b)+'&endDate='+encodeURIComponent(e));
+    for(const rec of d){const x=els(rec);series[rec.stationTriplet]={d:vals(x.SNWD),w:vals(x.WTEQ),t:vals(x.TOBS),ws:vals(x.WSPDV),wd:vals(x.WDIRV),daily:false}}
+    onPart&&onPart();
+  });
+}
+/* Canadian pillows reach the browser only through NRCS, as daily values (with the median) */
+async function fetchDailyCA(list,onPart){
+  const now=new Date();
+  await pool(chunk(list.map(s=>s.id),60),4,async ids=>{
+    const d=await getJSON(API+'data?stationTriplets='+ids.join(',')+'&elements=SNWD,WTEQ,TOBS&duration=DAILY&beginDate='+dstr(addDays(now,-12))+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
+    for(const rec of d){const x=els(rec),w=vals(x.WTEQ);let dd=vals(x.SNWD),est=false,basis=null;
+      if(!dd.length&&w.length){est=true;dd=w.map(([t,v])=>[t,v/.3]);basis=w.map(([t,v])=>[t,v*10])}
+      series[rec.stationTriplet]={d:dd,w,t:vals(x.TOBS),ws:[],wd:[],daily:true,est,basis};
+      setMed(rec.stationTriplet,x.WTEQ)}
+    onPart&&onPart();
+  });
+}
+function setMed(id,el){const v=(el&&el.values||[]).filter(x=>x.value!=null);const l=v[v.length-1];if(l)med[id]={swe:l.value,med:l.median??null,date:l.date}}
+async function fetchMedians(list,onPart){
+  const now=new Date();
+  await pool(chunk(list.map(s=>s.id),60),3,async ids=>{
+    const d=await getJSON(API+'data?stationTriplets='+ids.join(',')+'&elements=WTEQ&duration=DAILY&beginDate='+dstr(addDays(now,-4))+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
+    for(const rec of d)setMed(rec.stationTriplet,els(rec).WTEQ);
+    onPart&&onPart();
+  });
+}
+
+/* New snow, ported from the app's SnowMath.accumulation: a 7-hour running median, then a ratchet that
+   follows settling down (at most 0.15"/h) and counts every rise above the ±1" noise band. */
+function runMed(v,w){if(v.length<3||w<2)return v.slice();const h=w>>1;return v.map((_,i)=>{const s=v.slice(Math.max(0,i-h),Math.min(v.length,i+h+1)).sort((a,b)=>a-b);return s[s.length>>1]})}
+function accumulation(rs,since,daily){
+  const w=rs.filter(r=>r[0]>=since-3*H);if(w.length<2)return null;
+  const sm=runMed(w.map(r=>r[1]),daily?1:7);
+  let ref=Math.max(...sm.slice(0,3)),acc=0;
+  for(let i=1;i<sm.length;i++){const v=sm[i];if(v-sm[i-1]>15)continue;
+    const h=Math.min(24,Math.max(0,(w[i][0]-w[i-1][0])/H)),drop=.15*h;
+    if(v<ref-1)ref=Math.max(v+1,ref-drop);else if(v>ref){acc+=v-ref;ref=v}}
+  return acc;
+}
+const lastOf=a=>a&&a.length?a[a.length-1]:null;
+function snap(s,days){
+  const sr=series[s.id];if(!sr)return null;
+  const lt=[sr.d,sr.w,sr.t].map(a=>lastOf(a)?.[0]).filter(x=>x!=null);if(!lt.length)return null;
+  const last=Math.max(...lt);
+  const since=sr.daily?last-Math.max(1,days)*D:days<=0?Math.floor(last/D)*D:last-days*D;
+  const recent=a=>{const l=lastOf(a);return l&&l[0]>=last-3*H?l[1]:null};
+  const m=med[s.id];
+  return{acc:accumulation(sr.basis||sr.d,since,sr.daily),depth:lastOf(sr.d)?.[1]??null,swe:lastOf(sr.w)?.[1]??null,temp:lastOf(sr.t)?.[1]??null,
+    wind:recent(sr.ws),wdir:recent(sr.wd),last,est:!!sr.est,daily:sr.daily,
+    pct:m&&m.med>0&&m.swe!=null?Math.round(m.swe/m.med*100):null,med:m?.med??null,old:Date.now()+s.tz*H-last>3*D};
+}
+
+async function loadRegion(force){
+  if(loading)return;loading=true;fails=0;setBusy(1);
+  const r=S.region;
+  try{
+    setStatus('Loading station list…');
+    const st=await getStations(r);
+    if(r!==S.region)return;
+    if(loadedRegion!==r){series={};med={}}
+    stations=st;byId={};for(const s of st)byId[s.id]=s;
+    const regionChanged=loadedRegion!==r;loadedRegion=r;
+    if(regionChanged&&S.fitted!==r){fitRegion();S.fitted=r;save()}
+    renderAll();
+    const us=st.filter(s=>!isCA(s)),ca=st.filter(isCA);
+    const parts=Math.ceil(us.length/30)+Math.ceil(ca.length/60)+Math.ceil(us.length/60);let done=0;
+    let tm=0;const part=()=>{done++;setStatus(`Loading readings… ${done}/${parts}`);clearTimeout(tm);tm=setTimeout(renderAll,300)};
+    await Promise.all([fetchHourly(us,part),fetchDailyCA(ca,part),fetchMedians(us,part)]);
+    clearTimeout(tm);updatedAt=new Date();renderAll();if(S.tab==='fc')setTimeout(()=>loadForecast(),0);
+    setStatus('Updated '+updatedAt.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+(fails?` · ${fails} request${fails>1?'s':''} failed, Refresh to retry`:''));
+  }catch(e){setStatus('Couldn’t load SNOTEL data: '+e.message+' · press Refresh to retry')}
+  finally{loading=false;setBusy(-1)}
+}
+
+/* ================================================================ forecasts */
+const WN={'half an':.5,'a half':.5,half:.5,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,an:1,a:1};
+const SNOW_RE=/snow accumulation of (around |up to |less than |near |about )?([\d.]+|half an|a half|half|one|two|three|four|five|six|seven|eight|nine|ten|an|a)(?: to ([\d.]+|one|two|three|four|five|six|seven|eight|nine|ten))? (inch|inches|foot|feet)/i;
+function parseSnow(t){
+  if(/little or no snow accumulation/i.test(t))return[0,0];
+  const m=SNOW_RE.exec(t);if(!m)return null;
+  const num=s=>{s=s.trim();const n=parseFloat(s);return isNaN(n)?WN[s.toLowerCase()]:n};
+  const q=(m[1]||'').trim().toLowerCase(),a=num(m[2]);if(a==null)return null;
+  const b=m[3]?num(m[3]):null,k=/^f/i.test(m[4])?12:1;
+  const[lo,hi]=b!=null?[a,b]:(q==='less than'||q==='up to')?[0,a]:[a,a];return[lo*k,hi*k];
+}
+const WMO=c=>c==null?'—':c===0?'Clear':c<=2?'Partly Cloudy':c===3?'Cloudy':(c===45||c===48)?'Fog':c>=51&&c<=57?'Drizzle':((c>=61&&c<=67)||(c>=80&&c<=82))?'Rain':c===71?'Light Snow':c===73?'Snow':c===75?'Heavy Snow':c===77?'Snow Grains':c===85?'Snow Showers':c===86?'Heavy Snow Showers':c>=95?'Thunderstorms':'Mixed';
+/* 12-hour period key: 6am–6pm day; night hours before 6am belong to the previous evening */
+function pkey(local,isDay){const h=+local.slice(11,13),date=local.slice(0,10),day=isDay??(h>=6&&h<18);
+  if(day)return{date,day:true};if(h<12)return{date:dstr(addDays(new Date(date+'T12:00'),-1)),day:false};return{date,day:false}}
+const kstr=k=>k.date+(k.day?'D':'N');
+function omToForecast(j){
+  const h=j.hourly,off=j.utc_offset_seconds||0,nowL=new Date(Date.now()+off*1000).toISOString().slice(0,13);
+  const today=nowL.slice(0,10);
+  const g=new Map();
+  h.time.forEach((t,i)=>{if(t.slice(0,13)<nowL)return;const k=pkey(t);const s=kstr(k);if(!g.has(s))g.set(s,{k,idx:[]});g.get(s).idx.push(i)});
+  const arr=n=>h[n]||[];
+  const per=[...g.values()].filter(x=>x.idx.length>=3).slice(0,14).map(({k,idx})=>{
+    const snowIn=idx.reduce((a,i)=>a+(arr('snowfall')[i]||0),0)/2.54;
+    const temps=idx.map(i=>arr('temperature_2m')[i]).filter(v=>v!=null);
+    const tC=temps.length?(k.day?Math.max(...temps):Math.min(...temps)):null;
+    const ws=idx.map(i=>arr('wind_speed_10m')[i]).filter(v=>v!=null);
+    const wd=idx.map(i=>arr('wind_direction_10m')[i]).filter(v=>v!=null);
+    let dir='';if(wd.length){const s=wd.reduce((a,d)=>a+Math.sin(d*Math.PI/180),0),c=wd.reduce((a,d)=>a+Math.cos(d*Math.PI/180),0);dir=compass((Math.atan2(s,c)*180/Math.PI+360)%360)}
+    const pops=idx.map(i=>arr('precipitation_probability')[i]).filter(v=>v!=null);
+    const codes=idx.map(i=>arr('weather_code')[i]).filter(v=>v!=null);
+    const sc=codes.filter(c=>(c>=71&&c<=77)||c===85||c===86),use=sc.length?sc:codes,cnt={};use.forEach(c=>cnt[c]=(cnt[c]||0)+1);
+    const worst=use.length?+Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0][0]:null;
+    const dt=new Date(k.date+'T12:00');
+    const name=k.date===today?(k.day?'Today':'Tonight'):k.date<today?'Overnight':DOWL[dt.getDay()]+(k.day?'':' Night');
+    const tF=tC==null?null:Math.round(tC*9/5+32),short=WMO(worst);
+    return{name,day:k.day,key:k,tempF:tF,windSpeed:ws.length?Math.round(ws.reduce((a,b)=>a+b,0)/ws.length*.621371)+' mph':'',windDir:dir,short,
+      detail:`${short}. ${k.day?'High':'Low'} near ${tF??'—'}°F.${snowIn>=.1?` Model snowfall about ${snowIn.toFixed(1)} inches.`:''} Source: weather model via Open-Meteo.`,
+      pop:pops.length?Math.max(...pops):null,lo:snowIn,hi:snowIn,model:true};
+  });
+  return{periods:per,grid:per.reduce((a,p)=>a+p.hi,0),area:null,src:'gem'};
+}
+async function omMany(list,model){
+  const out=new Array(list.length).fill(null);
+  await pool(chunk(list.map((s,i)=>[s,i]),50),3,async part=>{
+    const u='https://api.open-meteo.com/v1/forecast?latitude='+part.map(p=>p[0].lat.toFixed(4)).join(',')+'&longitude='+part.map(p=>p[0].lon.toFixed(4)).join(',')
+      +'&elevation='+part.map(p=>Math.round(p[0].e/3.28084)).join(',')+(model?'&models='+model:'')+'&forecast_days=7&timezone=auto&hourly=snowfall,weather_code';
+    let j=await getJSON(u,{timeout:20000});if(!Array.isArray(j))j=[j];
+    part.forEach(([,i],k)=>{try{out[i]=omToForecast(j[k])}catch(e){}});
+  });
+  return out;
+}
+const PTS=store.get('sb2-nwspts',{});
+async function nwsPoint(s){
+  if(PTS[s.id])return PTS[s.id];
+  const j=await getJSON(`https://api.weather.gov/points/${s.lat.toFixed(4)},${s.lon.toFixed(4)}`,{timeout:15000,tries:1});
+  const p=j.properties,rl=p.relativeLocation?.properties;
+  PTS[s.id]={f:p.forecast,g:p.forecastGridData||'',a:rl?rl.city+', '+rl.state:null};store.set('sb2-nwspts',PTS);return PTS[s.id];
+}
+async function nwsPeriods(url){
+  const j=await getJSON(url,{timeout:15000,tries:1});
+  return j.properties.periods.map(p=>{const r=parseSnow(p.detailedForecast||'');const loc=(p.startTime||'').slice(0,16).replace('T',' ');
+    return{name:p.name,day:!!p.isDaytime,key:loc?pkey(loc,!!p.isDaytime):null,tempF:p.temperature,windSpeed:p.windSpeed||'',windDir:p.windDirection||'',short:p.shortForecast||'',detail:p.detailedForecast||'',
+      pop:p.probabilityOfPrecipitation?.value??null,lo:r?r[0]:null,hi:r?r[1]:null,model:false}});
+}
+async function nwsGridTotal(url){
+  const j=await getJSON(url,{timeout:30000,tries:2});const sn=j.properties.snowfallAmount;if(!sn)return null;
+  const now=Date.now(),hz=now+7*D;let mm=0;
+  for(const v of sn.values||[]){if(v.value==null)continue;const[st,du]=v.validTime.split('/');const s=Date.parse(st);
+    const m=/P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(du||'PT1H')||[];const e=s+((+m[1]||0)*24+(+m[2]||0))*H+(+m[3]||0)*60e3;
+    if(e<now||s>hz)continue;mm+=v.value}
+  return/:m$/.test(sn.uom||'')?mm*39.37:mm/25.4;
+}
+/* Outlook for the Forecast map: NWS text ranges; the model fills periods that mention snow without an amount */
+function outlookFromModel(f){return{src:'gem',periods:f.periods.map(p=>({key:p.key,lo:p.hi,hi:p.hi,model:true}))}}
+function outlookFromNws(per,model){
+  const mk={};(model?.periods||[]).forEach(p=>mk[kstr(p.key)]=p);
+  return{src:'nws',periods:per.filter(p=>p.key).map(p=>{
+    if(p.hi!=null)return{key:p.key,lo:p.lo??0,hi:p.hi,model:false};
+    const t=p.short+' '+p.detail;
+    if(/snow/i.test(t)&&!/no snow/i.test(t)){const m=mk[kstr(p.key)];if(m)return{key:p.key,lo:m.hi,hi:m.hi,model:true}}
+    return{key:p.key,lo:0,hi:0,model:false}})};
+}
+function outDays(o){
+  const today=dstr(new Date()),by=new Map();
+  for(const p of o.periods){if(!by.has(p.key.date))by.set(p.key.date,[]);by.get(p.key.date).push(p)}
+  const g=[...by.entries()];
+  if(g.length>=2&&g[0][0]<today&&!g[0][1].some(p=>p.key.day)){const ov=g.shift();g[0]=[g[0][0],ov[1].concat(g[0][1])]}
+  return g.map(([date,ps],i)=>({label:i===0&&ps.some(p=>p.key.day)&&date<=today?'Today':i===0&&!ps.some(p=>p.key.day)?'Tonight':DOW[new Date(date+'T12:00').getDay()],periods:ps,
+    lo:ps.reduce((a,p)=>a+p.lo,0),hi:ps.reduce((a,p)=>a+p.hi,0)}));
+}
+const outTot=(o,n)=>{const d=outDays(o).slice(0,n);return[d.reduce((a,x)=>a+x.lo,0),d.reduce((a,x)=>a+x.hi,0),d.some(x=>x.periods.some(p=>p.model&&p.hi>0))]};
+function fcLabel(lo,hi){const l=Math.round(M()?lo*2.54:lo),h=Math.round(M()?hi*2.54:hi);return hi<.05?'0':h===0?'<1':l===h?String(h):l+'-'+h}
+let outlooks={},fcRegion=null,fcAt=0,fcLoading=false,fcState={done:0,total:0,slow:0,modelMs:null,nwsMs:null};
+async function loadForecast(force){
+  if(fcLoading||!stations.length)return;
+  if(!force&&fcRegion===S.region&&Date.now()-fcAt<30*60e3)return;
+  fcLoading=true;setBusy(1);if(fcRegion!==S.region)outlooks={};fcRegion=S.region;
+  const list=stations.slice(),us=list.filter(s=>!isCA(s)),ca=list.filter(isCA);
+  fcState={done:ca.length,total:list.length,slow:0,modelMs:null,nwsMs:null};
+  const t0=Date.now();
+  try{
+    setStatus('Loading model snowfall…');
+    const[cf,uf]=await Promise.all([omMany(ca,'gem_seamless'),omMany(us,null)]);
+    ca.forEach((s,i)=>{if(cf[i])outlooks[s.id]=outlookFromModel(cf[i])});
+    const umod={};us.forEach((s,i)=>{umod[s.id]=uf[i];if(uf[i])outlooks[s.id]=outlookFromModel(uf[i])});
+    fcState.modelMs=Date.now()-t0;renderAll();
+    const t1=Date.now();let tm=0;
+    await pool(us,6,async s=>{
+      const once=async()=>{let flagged=false;const w=setTimeout(()=>{flagged=true;fcState.slow++;showSlow()},10000);
+        try{const p=await nwsPoint(s);try{return await nwsPeriods(p.f)}catch(e){if(/HTTP (404|301)/.test(e.message)){delete PTS[s.id];store.set('sb2-nwspts',PTS)}throw e}}
+        catch(e){return null}finally{clearTimeout(w);if(flagged){fcState.slow--;showSlow()}}};
+      let per=await once();if(!per)per=await once();
+      if(per&&per.length)outlooks[s.id]=outlookFromNws(per,umod[s.id]);
+      fcState.done++;setStatus(`Model ${Math.round(fcState.modelMs/1000)} s · NWS ${fcState.done}/${fcState.total}`);
+      clearTimeout(tm);tm=setTimeout(renderAll,400);
+    });
+    clearTimeout(tm);fcState.nwsMs=Date.now()-t1;fcAt=Date.now();
+    setStatus(`Updated ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})} · Model ${Math.round(fcState.modelMs/1000)} s · NWS ${Math.round(fcState.nwsMs/1000)} s`);
+  }catch(e){setStatus('Couldn’t load forecasts: '+e.message)}
+  finally{fcLoading=false;fcState.slow=0;showSlow();setBusy(-1);renderAll()}
+}
+function showSlow(){const w=$('warn');const on=fcLoading&&fcState.slow>0&&S.tab==='fc';w.hidden=!on;if(on)w.textContent='National Weather Service connection issues — retrying'}
+
+/* ================================================================ map */
+let map,baseL,rasterG,markerG,avyG,camG,rasterKey='',radarTimer=null,radarFrames=[],radarIdx=0,radarPlaying=true;
+const BASES={
+  street:{label:'Street',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},
+  light:{label:'Light gray',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16})],cr:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},
+  terrain:{label:'Gray terrain',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16})],cr:'Tiles © Esri'},
+  topo:{label:'Topo',make:()=>[L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc'})],cr:'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'},
+  sat:{label:'Satellite',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Imagery © Esri'},
+};
+function initMap(){
+  map=L.map('map',{zoomSnap:.5,worldCopyJump:true,attributionControl:false,zoomControl:false});L.control.zoom({position:'bottomright'}).addTo(map);
+  map.createPane('rast');map.getPane('rast').style.zIndex=350;
+  map.createPane('avy');map.getPane('avy').style.zIndex=380;
+  rasterG=L.layerGroup().addTo(map);avyG=L.layerGroup().addTo(map);camG=L.layerGroup().addTo(map);markerG=L.layerGroup().addTo(map);
+  setBase();
+  if(S.view)map.setView(S.view.c,S.view.z);else map.setView([39,-106],6);
+  let lab=null;
+  map.on('zoomend',()=>{const l=map.getZoom()>=labelZoom();if(l!==lab){lab=l;renderMarkers()}});
+  map.on('moveend',()=>{const c=map.getCenter();S.view={c:[+c.lat.toFixed(4),+c.lng.toFixed(4)],z:map.getZoom()};save();if(S.inview)renderTable()});
+  map.on('click',()=>hideCard());
+}
+function setBase(){if(baseL)map.removeLayer(baseL);const b=BASES[S.base]||BASES.street;baseL=L.layerGroup(b.make()).addTo(map);updateCredits()}
+function fitRegion(){if(!map||!stations.length)return;map.fitBounds(stations.map(s=>[s.lat,s.lon]),{padding:[30,30],maxZoom:9})}
+/* Any ArcGIS MapServer export or bbox URL as 256-px Web-Mercator tiles */
+const BBoxLayer=L.TileLayer.extend({getTileUrl(c){const z=c.z,sz=256,a=L.CRS.EPSG3857.project(this._map.unproject([c.x*sz,c.y*sz],z)),b=L.CRS.EPSG3857.project(this._map.unproject([(c.x+1)*sz,(c.y+1)*sz],z));
+  return this._tpl.replace('{bbox}',[a.x,b.y,b.x,a.y].map(v=>v.toFixed(1)).join(','))},initialize(t,o){this._tpl=t;L.TileLayer.prototype.initialize.call(this,'',o)}});
+const utcStamp=n=>new Date().toISOString().replace(/\D/g,'').slice(0,n);
+const snodasLayer=(field,op)=>new BBoxLayer(SNOW_SVC+'/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&layers=show:'+(field==='depth'?0:4)+'&f=image&_t='+utcStamp(8),{pane:'rast',opacity:op,maxNativeZoom:13,maxZoom:18});
+const geomet=(layer,op,extra)=>L.tileLayer.wms(GEOMET,Object.assign({layers:layer,format:'image/png',transparent:true,version:'1.3.0',pane:'rast',opacity:op,maxZoom:18},extra||{}));
+let hrdps=null;
+async function hrdpsRun(){
+  if(hrdps&&Date.now()-hrdps.at<30*60e3)return hrdps;
+  const x=await(await fetch(GEOMET+'?service=WMS&version=1.3.0&request=GetCapabilities&layer=HRDPS.CONTINENTAL_SN')).text();
+  const ref=(/name="reference_time"[^>]*default="([^"]+)"/.exec(x)||[])[1],te=(/name="time"[^>]*>([^<]+)</.exec(x)||[])[1];
+  if(!ref)throw new Error('No HRDPS run');hrdps={ref,last:te?te.split('/')[1]:ref,at:Date.now()};return hrdps;
+}
+let rsnoTimes=null;
+async function ecccRadarTimes(){
+  if(rsnoTimes&&Date.now()-rsnoTimes.at<180e3)return rsnoTimes.t;
+  const x=await(await fetch(GEOMET+'?service=WMS&version=1.3.0&request=GetCapabilities&layer=RADAR_1KM_RSNO')).text();
+  const ex=((/name="time"[^>]*>([^<]+)</.exec(x)||[])[1]||'').trim();let t=[];
+  const p=ex.split('/');if(p.length===3){const st=Date.parse(p[0]),en=Date.parse(p[1]),m=/PT(\d+)M/.exec(p[2]),step=(m?+m[1]:6)*60e3;for(let x=en;x>=st&&t.length<20;x-=step)t.unshift(new Date(x).toISOString().replace('.000',''))}
+  rsnoTimes={t,at:Date.now()};return t;
+}
+async function renderRasters(){
+  const tab=S.tab,l=S.fcl,sn=S.snow;
+  const key=tab==='pack'?['p',sn.on,sn.src,sn.field].join():tab==='fc'?['f',l.eccc,l.ecccH,l.noaa,l.radar,l.radarMode,l.anim,Math.floor(Date.now()/300e3)].join():'n';
+  if(key===rasterKey){rasterG.eachLayer(x=>x._sbop&&x.setOpacity(x._sbop()));if(radarFrames.length)showFrame();return}
+  rasterKey=key;rasterG.clearLayers();stopRadar();
+  if(tab==='pack'&&sn.on){const ly=sn.src==='caldas'?geomet('CaLDAS-NSRPS_2.5km_SnowDepth',sn.op,{_t:Math.floor(Date.now()/(3*H))}):snodasLayer(sn.field,sn.op);ly._sbop=()=>S.snow.op;rasterG.addLayer(ly)}
+  if(tab==='fc'){
+    if(l.eccc){try{const r=await hrdpsRun();if(rasterKey!==key)return;let v=new Date(Date.parse(r.ref)+l.ecccH*H);if(v>new Date(r.last))v=new Date(r.last);
+      const ly=geomet('HRDPS.CONTINENTAL_SN',l.ecccOp,{time:v.toISOString().replace('.000',''),dim_reference_time:r.ref});ly._sbop=()=>S.fcl.ecccOp;rasterG.addLayer(ly)}catch(e){}}
+    if(l.noaa){const ly=L.tileLayer.wms(NDFD,{layers:'ndfd.conus.totalsnowamt',format:'image/png',transparent:true,version:'1.1.1',styles:'',pane:'rast',opacity:l.noaaOp,maxNativeZoom:10,maxZoom:18,_t:Math.floor(Date.now()/H)});ly._sbop=()=>S.fcl.noaaOp;rasterG.addLayer(ly)}
+    if(l.radar)await startRadar(key);
+  }
+  updateCredits();
+}
+async function startRadar(key){
+  const l=S.fcl;radarFrames=[];
+  if(l.radarMode==='all'){const stamp=Math.floor(Date.now()/300e3),latest=stamp*300e3;
+    const agos=l.anim?[55,50,45,40,35,30,25,20,15,10,5,0]:[0];
+    radarFrames=agos.map(m=>({t:latest-m*60e3,ly:L.tileLayer(`${IEM}/${m?'nexrad-n0q-900913-m'+pad(m)+'m':'nexrad-n0q-900913'}/{z}/{x}/{y}.png?_t=${stamp}`,{pane:'rast',opacity:0,maxNativeZoom:10,maxZoom:18})}));
+  }else{let t=[];try{t=await ecccRadarTimes()}catch(e){}if(rasterKey!==key)return;
+    const pick=l.anim?t.slice(-10):t.slice(-1);
+    radarFrames=(pick.length?pick:[null]).map(tt=>({t:tt?Date.parse(tt):Date.now(),ly:geomet('RADAR_1KM_RSNO',0,tt?{time:tt}:{_t:Math.floor(Date.now()/360e3)})}));
+  }
+  radarFrames.forEach(f=>{f.ly._sbop=()=>0;rasterG.addLayer(f.ly)});
+  radarIdx=radarFrames.length-1;showFrame();
+  const P=$('player');
+  if(radarFrames.length>1){P.hidden=false;
+    P.innerHTML=`<button class="chip" id="rpp" aria-label="Play or pause">${radarPlaying?'❚❚':'▶'}</button><input type="range" id="rfr" min="0" max="${radarFrames.length-1}" value="${radarIdx}" aria-label="Radar frame"><span id="rtime"></span>`;
+    $('rpp').onclick=()=>{radarPlaying=!radarPlaying;$('rpp').textContent=radarPlaying?'❚❚':'▶';tickRadar()};
+    $('rfr').oninput=e=>{radarPlaying=false;$('rpp').textContent='▶';radarIdx=+e.target.value;showFrame()};
+    setTimeout(tickRadar,1500);
+  }else P.hidden=true;
+}
+function showFrame(){radarFrames.forEach((f,i)=>f.ly.setOpacity(i===radarIdx?S.fcl.radarOp:0));const t=$('rtime');if(t&&radarFrames[radarIdx])t.textContent=new Date(radarFrames[radarIdx].t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});const r=$('rfr');if(r)r.value=radarIdx}
+function tickRadar(){clearTimeout(radarTimer);if(!radarPlaying||radarFrames.length<2)return;radarIdx=(radarIdx+1)%radarFrames.length;showFrame();radarTimer=setTimeout(tickRadar,radarIdx===radarFrames.length-1?1800:550)}
+function stopRadar(){clearTimeout(radarTimer);radarFrames=[];const P=$('player');if(P)P.hidden=true}
+
+/* station bubbles */
+function mode(){return S.tab==='new'?'new':S.tab==='fc'?'fc':S.stField}
+const labelZoom=()=>['depth','temp','wind','pct'].includes(mode())?7:6;
+function bubbleVal(s,sn,md){
+  if(md==='fc'){const o=outlooks[s.id];if(!o)return null;const[lo,hi]=outTot(o,S.fcDays);return{v:(lo+hi)/2,c:snowColor((lo+hi)/2),t:fcLabel(lo,hi),lo,hi}}
+  if(!sn)return null;
+  if(md==='new')return sn.acc==null?null:{v:sn.acc,c:snowColor(sn.acc),t:lenTrace(sn.acc)};
+  if(md==='depth')return sn.depth==null?null:{v:sn.depth,c:depthColor(sn.depth),t:(sn.est?'~':'')+len(sn.depth)};
+  if(md==='temp')return sn.temp==null?null:{v:sn.temp,c:tempColor(sn.temp),t:tmp(sn.temp)};
+  if(md==='wind')return sn.wind==null?null:{v:sn.wind,c:windColor(sn.wind),t:wnd(sn.wind)};
+  if(md==='pct')return sn.pct==null?null:{v:sn.pct,c:pctColor(sn.pct),t:sn.pct+'%'};
+}
+let SN=new Map();
+function computeSnaps(){SN=new Map();for(const s of stations)SN.set(s.id,snap(s,S.days))}
+function renderMarkers(){
+  if(!map)return;markerG.clearLayers();
+  if(S.tab==='pack'&&!S.stOn)return;
+  const md=mode(),labelled=map.getZoom()>=labelZoom(),items=[];
+  for(const s of stations){const b=bubbleVal(s,SN.get(s.id),md);if(b)items.push([s,b])}
+  items.sort((a,b)=>a[1].v-b[1].v);
+  for(const[s,b]of items){
+    let r;const tw=b.t.length*6.6;
+    if(md==='new'||md==='fc'){const v=Math.min(Math.max(b.v,0),18);r=labelled?Math.max(11+v*.3,tw/2+4):5+v*.45}else r=labelled?Math.max(11,tw/2+4):5;
+    const sn=SN.get(s.id),old=md!=='fc'&&sn&&sn.old;
+    const html=`<div class="bub${old?' old':''}" style="width:${2*r}px;height:${2*r}px;background:${b.c};color:${textOn(b.c)}">${labelled?esc(b.t):''}</div>`;
+    const m=L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html,iconSize:[0,0]}),keyboard:false});
+    m.bindTooltip(()=>tipHtml(s),{direction:'top',offset:[0,-r]});
+    m.on('click',()=>openDetail(s.id));
+    markerG.addLayer(m);
+  }
+}
+function tipHtml(s){
+  const sn=SN.get(s.id),o=outlooks[s.id];let x=`<b>${esc(s.n)}</b> · ${esc(elev(s.e))}`;
+  if(S.tab==='fc'&&o){const[lo,hi,mdl]=outTot(o,S.fcDays);x+=`<br>Next ${S.fcDays} day${S.fcDays>1?'s':''}: ${fcLabel(lo,hi)} ${uL()}${mdl?' (model)':''} · ${o.src==='nws'?'NWS':'model'}`}
+  if(sn){x+=`<br>New ${lenTrace(sn.acc)} · depth ${sn.est?'~':''}${len(sn.depth)} ${uL()} · SWE ${len(sn.swe,1)} · ${tmp(sn.temp)}${uT()}`;
+    if(sn.pct!=null)x+=`<br>${sn.pct}% of median SWE`;if(sn.wind!=null)x+=` · wind ${wnd(sn.wind)} ${uW()}${sn.wdir!=null?' '+compass(sn.wdir):''}`;
+    x+=`<br><span style="color:#777">${fmtLast(sn.last,s.tz)}${sn.daily?' · daily reading':''}</span>`}
+  return x;
+}
+
+/* avalanche zones */
+let avy=null,avyAt=0,avyErr=null,avyLoading=false;
+function zonedMs(s,tz){if(!s)return null;const g=Date.parse(s.replace(' ','T')+'Z');if(isNaN(g))return null;
+  try{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz||'America/Denver',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(g)).map(x=>[x.type,x.value]));
+    return g-(Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute)-g)}catch(e){return g}}
+async function loadAvy(){
+  if(avyLoading||(avy&&Date.now()-avyAt<30*60e3))return;avyLoading=true;avyErr=null;renderLegend();
+  const out=[];let ok=0;
+  await Promise.all([
+    getJSON('https://api.avalanche.org/v2/public/products/map-layer').then(j=>{ok++;for(const f of j.features||[]){const p=f.properties||{},tz=p.timezone,end=zonedMs(p.end_date,tz);
+      const z={name:p.name,center:p.center,state:p.state,danger:p.danger||'no rating',level:p.danger_level??-1,color:p.color||'#888888',advice:p.travel_advice||'',link:p.link||p.center_link||'',
+        start:zonedMs(p.start_date,tz),end,off:!!p.off_season,warn:!!(p.warning&&p.warning.product),canada:false};
+      z.expired=end!=null&&end<Date.now();z.current=!z.off&&!z.expired&&z.level>=1&&z.level<=5;out.push([f.geometry,z])}}).catch(()=>{}),
+    Promise.all([getJSON('https://avcan-services-api.prod.avalanche.ca/forecasts/en/metadata'),getJSON('https://avcan-services-api.prod.avalanche.ca/forecasts/en/areas')]).then(([meta,areas])=>{ok++;
+      const by={};for(const m of meta){const id=m.area&&m.area.id;if(id)by[id]=m}
+      for(const f of areas.features||[]){const m=by[f.id||f.properties?.id];if(!m)continue;const hd=m.highestDanger||{},v=hd.value||'',d=DANGER[v],rt=(m.icons&&m.icons[0]&&m.icons[0].ratings)||{};
+        const off=['earlyseason','spring','offseason'].includes(v);
+        const z={name:m.area.name,center:m.owner?.display||'Avalanche Canada',state:'Canada',danger:(hd.display||'no rating').split(' - ').pop().toLowerCase(),level:d?d[0]:-1,color:d?d[1]:'#888888',
+          advice:'',link:m.url||'',start:null,end:null,off,warn:false,canada:true,alp:rt.alp,tln:rt.tln,btl:rt.btl,earlyseason:v==='earlyseason'};
+        z.expired=false;z.current=!off&&z.level>=1;out.push([f.geometry,z])}}).catch(()=>{}),
+  ]);
+  avyLoading=false;
+  if(!ok){avyErr='Avalanche forecasts unavailable'}else{avy=out;avyAt=Date.now()}
+  renderAvy();renderLegend();
+}
+function renderAvy(){
+  avyG.clearLayers();if(S.tab!=='new'||!S.avy||!avy)return;
+  for(const[g,z]of avy){if(!g)continue;
+    const ly=L.geoJSON(g,{pane:'avy',style:{color:'#444',weight:1,fillColor:z.current?z.color:'#888888',fillOpacity:z.current?.45:.25}});
+    ly.on('click',e=>{L.DomEvent.stopPropagation(e);showAvyCard(z)});ly.bindTooltip(esc(z.name),{sticky:true});avyG.addLayer(ly)}
+}
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
+function fmtWhen(ms){return ms?new Date(ms).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}):''}
+function showAvyCard(z){
+  const st=z.off&&z.canada&&z.earlyseason?'Early season: no daily rating yet':z.off?'Off season: no forecast':z.expired?'Forecast expired: check the center for today’s':z.level<1?'No rating':`${z.level} – ${cap(z.danger)} (overall)`;
+  const bands=z.current&&z.alp?[['Alpine',z.alp],['Treeline',z.tln],['Below treeline',z.btl]].filter(b=>b[1]).map(([b,r])=>`<div class="lr"><span class="dot" style="background:${(DANGER[r]||[0,'#888'])[1]}"></span>${b}: ${esc(cap(r))}</div>`).join(''):'';
+  showCard(`<h4>${esc(z.name)}</h4><div class="sub">${esc([z.center,z.state].filter(Boolean).join(' · '))}</div>
+   ${z.warn&&z.current?'<p style="color:#d32f2f;font-weight:700;margin:6px 0">⚠ Avalanche warning in effect</p>':''}
+   <div class="lr" style="margin:8px 0;font-weight:700;font-size:15px"><span class="dot" style="width:18px;height:18px;background:${z.current?z.color:'#888'}"></span>${esc(st)}</div>${bands}
+   ${z.current&&z.advice?`<p style="margin:6px 0">${esc(z.advice)}</p>`:''}
+   ${z.current&&(z.start||z.end)?`<div class="sub">${[z.start&&'Issued '+fmtWhen(z.start),z.end&&'valid until '+fmtWhen(z.end)].filter(Boolean).join(' · ')}</div>`:''}
+   <p class="note">This is the zone’s highest rating. Danger varies by elevation and aspect: read the full forecast before you go.</p>
+   ${/^https?:/.test(z.link)?`<a class="btn pri" href="${esc(z.link)}" target="_blank" rel="noopener">Read full forecast</a>`:''}`);
+}
+
+/* webcams */
+const CAM_SVG='<svg viewBox="0 0 24 24" fill="#fff"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5" fill="#263238"/></svg>';
+const ytId=u=>(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(u||'')||[])[1]||null;
+function renderCams(){
+  camG.clearLayers();if(S.tab!=='new'||!S.cams)return;
+  for(const c of CAMS){const m=L.marker([c.lat,c.lon],{icon:L.divIcon({className:'',html:`<div class="cam">${CAM_SVG}</div>`,iconSize:[0,0]}),zIndexOffset:1000});
+    m.bindTooltip(esc(c.name),{direction:'top',offset:[0,-14]});m.on('click',e=>{L.DomEvent.stopPropagation(e);showCamCard(c)});camG.addLayer(m)}
+}
+function showCamCard(c){
+  const yt=ytId(c.img),show=c.ok&&c.img;
+  let pic='';
+  if(show&&yt)pic=`<a href="https://www.youtube.com/watch?v=${yt}" target="_blank" rel="noopener"><img class="camimg" alt="Live stream preview" src="https://i.ytimg.com/vi/${yt}/hqdefault_live.jpg" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${yt}/hqdefault.jpg'"></a>`;
+  else if(show)pic=`<a href="${esc(c.page)}" target="_blank" rel="noopener"><img class="camimg" alt="Latest webcam image" src="${esc(c.img+(c.img.includes('?')?'&':'?')+'t='+Math.floor(Date.now()/60e3))}" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'note',textContent:'The camera image could not be loaded right now.'}))"></a>`;
+  showCard(`<h4>${esc(c.name)}</h4><div class="sub">${esc([c.state,c.elev?elev(c.elev):null].filter(Boolean).join(' · '))} · © ${esc(c.credit)}</div>${pic||'<p class="note">Open the webcam page to see this camera.</p>'}
+   ${c.uphill?`<p style="margin:6px 0">Uphill: <b>${esc(c.uphill)}</b>${c.uphillUrl?` · <a href="${esc(c.uphillUrl)}" target="_blank" rel="noopener">Policy</a>`:''}</p>`:''}
+   <div class="links">${show&&yt?`<a class="btn pri" href="https://www.youtube.com/watch?v=${yt}" target="_blank" rel="noopener">▶ Watch live</a>`:''}<a class="btn" href="${esc(c.page)}" target="_blank" rel="noopener">Webcam page</a></div>`);
+}
+function showCard(html){const c=$('card');c.innerHTML='<button class="x" aria-label="Close">×</button>'+html;c.hidden=false;c.querySelector('.x').onclick=hideCard}
+function hideCard(){$('card').hidden=true}
+
+/* legend + credits */
+const snodasLeg={};
+async function snodasLegend(field){
+  if(snodasLeg[field])return snodasLeg[field];
+  const j=await getJSON(SNOW_SVC+'/legend?f=json');const ly=(j.layers||[]).find(l=>l.layerId===(field==='depth'?3:7));
+  return snodasLeg[field]=(ly?.legend||[]).slice(1).map(i=>({label:i.label,img:`data:${i.contentType||'image/png'};base64,${i.imageData}`}));
+}
+const legRows=(rows,shape='dot')=>rows.map(([l,c])=>`<div class="lr"><span class="${shape}" style="background:${c}"></span>${esc(l)}</div>`).join('');
+const glg=layer=>`<img class="leg" alt="" src="${GEOMET}?service=WMS&version=1.3.0&request=GetLegendGraphic&sld_version=1.1.0&layer=${layer}&format=image/png">`;
+function snowLegRows(){return legRows(SNOW_LEGEND.map(([l,v])=>[M()?(l==='18+'?'46+':String(Math.round(+l*2.54))):l,snowColor(v)]))}
+async function renderLegend(){
+  const L_=$('legendBody');let h='';const u=uL();
+  if(S.tab==='new'){h+=`<div class="lt">New snow (${u})</div>`+snowLegRows();
+    if(S.avy)h+=`<div class="lt">Avalanche danger</div>`+(avyLoading?'<div class="note">Loading avalanche forecasts…</div>':avyErr?`<div class="note" style="color:var(--err)">${esc(avyErr)}</div>`:legRows(AVY_SCALE,'sq'))}
+  if(S.tab==='fc'){h+=`<div class="lt">Forecast snow (${u})</div>`+snowLegRows();
+    if(S.fcl.eccc)h+=`<div class="lt">ECCC model snow, ${S.fcl.ecccH} h (cm)</div>`+glg('HRDPS.CONTINENTAL_SN');
+    if(S.fcl.noaa)h+=`<div class="lt">NWS forecast snow (in)</div><img class="leg" alt="" src="${NDFD}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetLegendGraphic&LAYER=ndfd.conus.totalsnowamt&FORMAT=image/png">`;
+    if(S.fcl.radar&&S.fcl.radarMode==='snow')h+=`<div class="lt">Snow radar</div>`+glg('RADAR_1KM_RSNO')}
+  if(S.tab==='pack'){
+    if(S.stOn){const f=S.stField;
+      h+=`<div class="lt">Stations: ${({depth:'snow depth',pct:'% of median SWE',temp:'temperature',wind:'wind'})[f]}</div>`+legRows(
+        f==='depth'?[[0,10,5],[10,20,15],[20,30,25],[30,null,40]].map(([a,b,v])=>[(b==null?len(a)+'+':len(a)+'-'+len(b))+' '+u,depthColor(v)]):
+        f==='temp'?[['< 0',-5],['0-15',8],['15-28',20],['28-32',30],['33-40',36],['40+',45]].map(([l,v])=>[l+' °F',tempColor(v)]):
+        f==='wind'?[['< 5',2],['5-15',10],['15-25',20],['25-35',30],['35+',40]].map(([l,v])=>[l+' mph',windColor(v)]):
+        [['< 50%',40],['50-70%',60],['70-90%',80],['90-110%',100],['110-130%',120],['130-150%',140],['150%+',160]].map(([l,v])=>[l,pctColor(v)]))}
+    if(S.snow.on){if(S.snow.src==='caldas')h+=`<div class="lt">CaLDAS snow depth (cm)</div>`+glg('CaLDAS-NSRPS_2.5km_SnowDepth');
+      else{h+=`<div class="lt">SNODAS ${S.snow.field==='depth'?'snow depth':'SWE'} (in)</div><div id="sleg"><div class="note">Loading…</div></div>`}}
+  }
+  L_.innerHTML=h;
+  if(S.tab==='pack'&&S.snow.on&&S.snow.src!=='caldas'){try{const it=await snodasLegend(S.snow.field);const el=$('sleg');if(el)el.innerHTML=it.map(i=>`<div class="lr"><img src="${i.img}" alt="" width="16" height="11">${esc(i.label)}${/^\d/.test(i.label)?' in':''}</div>`).join('')}catch(e){const el=$('sleg');if(el)el.innerHTML='<div class="note">Legend unavailable</div>'}}
+}
+function updateCredits(){
+  const c=[BASES[S.base]?.cr];
+  if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push('Stations: USDA NRCS')}
+  if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada')}
+  if(S.tab==='fc'){c.push('Forecasts: NOAA NWS; models via Open-Meteo');if(S.fcl.eccc)c.push('HRDPS: ECCC');if(S.fcl.noaa)c.push('NWS NDFD');if(S.fcl.radar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
+  $('credits').textContent=c.filter(Boolean).join(' · ');
+}
+
+/* ================================================================ controls */
+function renderStrip(){
+  const t=S.tab,el=$('strip');
+  if(t==='new')el.innerHTML=`<label class="sl">New snow: <b id="dl"></b><input type="range" id="days" min="0" max="10" step="1" value="${S.days}" aria-label="New snow window"></label>
+    <button class="chip" id="camT" aria-pressed="${S.cams}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Webcams</button>
+    <button class="chip" id="avyT" aria-pressed="${S.avy}"><b>Avy</b> forecast</button><span id="status"></span>`;
+  else if(t==='fc')el.innerHTML=`<label class="sl">Forecast new snow: <b id="dl"></b><input type="range" id="fdays" min="1" max="7" step="1" value="${S.fcDays}" aria-label="Forecast window"></label>
+    <button class="chip" id="radT" aria-pressed="${S.fcl.radar}">Radar</button><span id="status"></span>`;
+  else if(t==='pack')el.innerHTML=`<label class="sl" style="gap:8px">Stations:<select id="stf" aria-label="What station bubbles show"><option value="depth">Depth</option><option value="pct">% of median</option><option value="temp">Temp</option><option value="wind">Wind</option></select></label>
+    <label class="sl" style="gap:8px;font-weight:400;color:var(--mute)"><span class="sw"><input type="checkbox" id="stOn" ${S.stOn?'checked':''}><span></span></span>Show stations</label><span id="status"></span>`;
+  else el.innerHTML=`<span id="status"></span>`;
+  const dl=$('dl');
+  if($('days')){const upd=()=>dl.textContent=S.days===0?'since midnight':`last ${S.days} day${S.days>1?'s':''}`;upd();
+    $('days').oninput=e=>{S.days=+e.target.value;upd();clearTimeout(e.target._t);e.target._t=setTimeout(()=>{save();renderAll()},120)}}
+  if($('fdays')){const upd=()=>dl.textContent=`next ${S.fcDays} day${S.fcDays>1?'s':''}`;upd();$('fdays').oninput=e=>{S.fcDays=+e.target.value;upd();save();renderAll()}}
+  if($('camT'))$('camT').onclick=()=>{S.cams=!S.cams;save();hideCard();renderStrip();renderAll()};
+  if($('avyT'))$('avyT').onclick=()=>{S.avy=!S.avy;save();hideCard();renderStrip();if(S.avy)loadAvy();renderAll()};
+  if($('radT'))$('radT').onclick=()=>{S.fcl.radar=!S.fcl.radar;save();renderStrip();renderAll()};
+  if($('stf')){$('stf').value=S.stField;$('stf').onchange=e=>{S.stField=e.target.value;save();renderAll()}}
+  if($('stOn'))$('stOn').onchange=e=>{S.stOn=e.target.checked;save();renderAll()};
+  setStatus(lastStatus);
+}
+let lastStatus='';
+function setStatus(t){lastStatus=t;const s=$('status');if(s)s.textContent=t}
+const sw=(id,on)=>`<span class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}><span></span></span>`;
+const chipRow=(name,opts,cur)=>`<div class="chips">${opts.map(([v,l])=>`<button class="chip" data-g="${name}" data-v="${v}" aria-pressed="${String(v)===String(cur)}">${l}</button>`).join('')}</div>`;
+const opRow=(id,v)=>`<label class="op">Opacity<input type="range" id="${id}" min="0.2" max="1" step="0.05" value="${v}"></label>`;
+function renderLayers(){
+  const p=$('layers');if(p.hidden)return;const t=S.tab;
+  let h=`<h3>${t==='fc'?'Forecast layers':'Layers'}</h3><div class="sh">Basemap</div>`+chipRow('base',Object.entries(BASES).map(([k,b])=>[k,b.label]),S.base);
+  if(t==='pack'){const s=S.snow;
+    h+=`<div class="sec"><div class="sh">Current snow (modelled)${sw('snOn',s.on)}</div>`;
+    if(s.on){h+=chipRow('src',[['snodas','NOAA SNODAS (US)'],['caldas','ECCC CaLDAS (Canada + US)']],s.src);
+      if(s.src==='snodas')h+=chipRow('field',[['depth','Snow depth'],['swe','Snow water equivalent']],s.field);
+      h+=opRow('snOp',s.op)+`<p class="note">${s.src==='snodas'?'NOAA SNODAS daily analysis (inches). US only: ends near the border, and thin early-season snow is often missed.':'Environment Canada CaLDAS snow-depth analysis (cm), 2.5 km, updated every 3 h. Covers all of Canada and the US.'}</p>`}
+    h+=`</div><div class="sec"><div class="sh">Snow stations (SNOTEL, BC, Alberta)${sw('stOn2',S.stOn)}</div><p class="note">Latest reading for ${esc(S.region==='*'?'the whole West, BC and Alberta':RNAME[S.region])}. Choose Depth, % of median, Temp or Wind in the bar above the map. Zoom in to see the numbers; click a station for its forecast and history. Wind shows only at the few SNOTEL sites with a wind sensor.</p></div>`;
+  }
+  if(t==='fc'){const l=S.fcl;
+    h+=`<div class="sec"><div class="sh">Model snowfall: ECCC HRDPS${sw('ecOn',l.eccc)}</div>`;
+    if(l.eccc)h+=chipRow('ech',[[24,'Next 24 h'],[48,'Next 48 h']],l.ecccH)+opRow('ecOp',l.ecccOp)+'<p class="note">Environment Canada HRDPS model snow accumulation (10:1, cm), 2.5 km. Covers Canada and the northern US.</p>';
+    h+=`</div><div class="sec"><div class="sh">Forecast snowfall: NOAA / NWS (NDFD)${sw('ndOn',l.noaa)}</div>`;
+    if(l.noaa)h+=opRow('ndOp',l.noaaOp)+'<p class="note">Official NWS forecast snowfall total (lower 48 only).</p>';
+    h+=`</div><div class="sec"><div class="sh">Radar${sw('raOn',l.radar)}</div>`;
+    if(l.radar)h+=chipRow('rm',[['all','All precip (NOAA)'],['snow','Snow only (ECCC)']],l.radarMode)+`<label class="op" style="margin:6px 0">${sw('raAn',l.anim)} Animate last hour</label>`+opRow('raOp',l.radarOp);
+    h+='</div>';
+  }
+  if(t==='new')h+=`<div class="sec"><p class="note">Webcams and avalanche zones are switched on and off in the bar above the map.</p></div>`;
+  p.innerHTML=h;
+  p.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const g=b.dataset.g,v=b.dataset.v;
+    if(g==='base'){S.base=v;setBase()}if(g==='src')S.snow.src=v;if(g==='field')S.snow.field=v;if(g==='ech')S.fcl.ecccH=+v;if(g==='rm')S.fcl.radarMode=v;
+    save();renderLayers();renderAll()});
+  const bind=(id,fn)=>{const e=$(id);if(e)e.onchange=()=>{fn(e);save();renderLayers();renderStrip();renderAll()}};
+  bind('snOn',e=>S.snow.on=e.checked);bind('stOn2',e=>S.stOn=e.checked);bind('ecOn',e=>S.fcl.eccc=e.checked);bind('ndOn',e=>S.fcl.noaa=e.checked);bind('raOn',e=>S.fcl.radar=e.checked);bind('raAn',e=>S.fcl.anim=e.checked);
+  const op=(id,fn)=>{const e=$(id);if(e)e.oninput=()=>{fn(+e.value);save();renderRasters();if(id==='raOp')showFrame()}};
+  op('snOp',v=>S.snow.op=v);op('ecOp',v=>S.fcl.ecccOp=v);op('ndOp',v=>S.fcl.noaaOp=v);op('raOp',v=>S.fcl.radarOp=v);
+}
+$('layersBtn').onclick=()=>{const p=$('layers');p.hidden=!p.hidden;$('layersBtn').setAttribute('aria-expanded',!p.hidden);renderLayers()};
+
+/* ================================================================ station board */
+const COLS={
+  pack:[['n','Station'],['depth','Depth'],['swe','SWE'],['pct','% med'],['temp','Temp'],['wind','Wind'],['last','Last']],
+  new:[['n','Station'],['acc','New'],['depth','Depth'],['temp','Temp'],['swe','SWE'],['last','Last']],
+  fc:[['n','Station'],['fc','Forecast'],['d1','Day 1'],['d2','Day 2'],['d3','Day 3'],['src','Source']],
+};
+const DEFSORT={pack:'depth',new:'acc',fc:'fc'};
+function keyOf(s,k){
+  const sn=SN.get(s.id);if(k==='n')return s.n;
+  if(S.tab==='fc'){const o=outlooks[s.id];if(!o)return null;if(k==='fc')return outTot(o,S.fcDays)[1];if(k==='src')return o.src;const d=outDays(o)[+k.slice(1)-1];return d?d.hi:null}
+  if(!sn)return null;return k==='last'?sn.last:sn[k];
+}
+function listRows(){
+  const q=$('q').value.trim().toLowerCase(),bb=S.inview&&map?map.getBounds():null;
+  return stations.filter(s=>(!q||s.n.toLowerCase().includes(q))&&(!bb||bb.contains([s.lat,s.lon]))&&(S.tab==='fc'?outlooks[s.id]:SN.get(s.id)));
+}
+function renderTable(){
+  const t=S.tab;if(!COLS[t]||!sideOpen)return;
+  const cols=COLS[t],sk=S.sort[t]||DEFSORT[t],dir=S.sort[t+'d']??(sk==='n'?1:-1);
+  const unit=k=>['depth','swe','acc','fc','d1','d2','d3'].includes(k)?` (${uL()})`:k==='temp'?` (${uT()})`:k==='wind'?` (${uW()})`:'';
+  const dn=t==='fc'&&stations.length?(()=>{const o=Object.values(outlooks)[0];return o?outDays(o).map(d=>d.label):[]})():[];
+  $('th').innerHTML=cols.map(([k,l])=>{const lab=k[0]==='d'&&k.length===2&&dn[+k[1]-1]?dn[+k[1]-1]:l;return`<th data-k="${k}" aria-sort="${k===sk?(dir<0?'descending':'ascending'):'none'}">${esc(lab)}${unit(k)}${k===sk?(dir<0?' ▼':' ▲'):''}</th>`}).join('');
+  const rows=listRows();
+  rows.sort((a,b)=>{const x=keyOf(a,sk),y=keyOf(b,sk);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return-1;return(typeof x==='string'?x.localeCompare(y):x-y)*dir});
+  const shown=rows.slice(0,600);
+  $('tb').innerHTML=shown.length?shown.map(s=>{const sn=SN.get(s.id);
+    const name=`<td><b>${esc(s.n)}</b><small>${esc(s.r)} · ${esc(elev(s.e))}${sn?' · '+esc(fmtLast(sn.last,s.tz)):''}${S.favs[s.id]?' · ♥':''}</small></td>`;
+    if(t==='fc'){const o=outlooks[s.id],[lo,hi,mdl]=outTot(o,S.fcDays),d=outDays(o),c=snowColor((lo+hi)/2);
+      return`<tr data-id="${esc(s.id)}">${name}<td><span class="pill" style="background:${c};color:${textOn(c)}">${fcLabel(lo,hi)}</span>${mdl?'*':''}</td>${[0,1,2].map(i=>`<td>${d[i]?fcLabel(d[i].lo,d[i].hi):'—'}</td>`).join('')}<td>${o.src==='nws'?'NWS':'Model'}</td></tr>`}
+    const cell={depth:`<td>${sn.est?'~':''}${len(sn.depth)}</td>`,swe:`<td>${len(sn.swe,1)}</td>`,
+      pct:`<td>${sn.pct==null?'—':`<span class="pill" style="background:${pctColor(sn.pct)};color:${textOn(pctColor(sn.pct))}">${sn.pct}%</span>`}</td>`,
+      temp:`<td class="${(sn.temp??0)>32?'warm':''}">${tmp(sn.temp)}</td>`,wind:`<td>${sn.wind==null?'—':wnd(sn.wind)+(sn.wdir!=null?' '+compass(sn.wdir):'')}</td>`,
+      acc:`<td><span class="vb"><i style="background:${snowColor(sn.acc)}"></i>${lenTrace(sn.acc)}</span></td>`,last:`<td>${esc(fmtLast(sn.last,s.tz))}</td>`};
+    return`<tr data-id="${esc(s.id)}">${name}${cols.slice(1).map(([k])=>cell[k]).join('')}</tr>`}).join('')
+    :`<tr><td colspan="7" class="empty">${loading||fcLoading?'Loading…':stations.length?'No stations match.':'No stations yet.'}</td></tr>`;
+  renderSummary(rows);
+}
+function renderSummary(rows){
+  const h=$('sumtitle'),where=S.region==='*'?'All West':RNAME[S.region];
+  if(!rows.length){h.textContent=loading||fcLoading?`Loading ${where}…`:where;return}
+  if(S.tab==='new'){const w=rows.filter(s=>(SN.get(s.id)?.acc||0)>=.5),top=rows.reduce((a,s)=>(SN.get(s.id)?.acc??-1)>(a?SN.get(a.id)?.acc??-1:-1)?s:a,null);
+    const win=S.days===0?'since midnight':`in the last ${S.days} day${S.days>1?'s':''}`;
+    h.textContent=w.length?`${w.length} of ${rows.length} ${where} stations got new snow ${win} · most at ${top.n}, ${lenTrace(SN.get(top.id).acc)} ${uL()}`:`No new snow ${win} across ${rows.length} ${where} stations`}
+  else if(S.tab==='pack'){const ps=rows.map(s=>SN.get(s.id)?.pct).filter(p=>p!=null).sort((a,b)=>a-b);
+    h.textContent=ps.length?`${where} snowpack: a typical station sits at ${ps[ps.length>>1]}% of median SWE · ${ps.filter(p=>p<70).length} below 70%`:`${where}: ${rows.length} stations`}
+  else{const tot=rows.map(s=>[s,outTot(outlooks[s.id],S.fcDays)]),w=tot.filter(x=>x[1][1]>=1),top=tot.sort((a,b)=>b[1][1]-a[1][1])[0];
+    h.textContent=w.length?`${w.length} of ${rows.length} stations expect snow in the next ${S.fcDays} day${S.fcDays>1?'s':''} · most at ${top[0].n}, ${fcLabel(top[1][0],top[1][1])} ${uL()}`:`Little or no snow expected in the next ${S.fcDays} day${S.fcDays>1?'s':''}`}
+}
+$('th').onclick=e=>{const th=e.target.closest('th');if(!th)return;const t=S.tab,k=th.dataset.k,cur=S.sort[t]||DEFSORT[t];
+  if(k===cur)S.sort[t+'d']=-(S.sort[t+'d']??(k==='n'?1:-1));else{S.sort[t]=k;S.sort[t+'d']=k==='n'?1:-1}save();renderTable()};
+$('tb').onclick=e=>{const tr=e.target.closest('tr[data-id]');if(!tr)return;const s=byId[tr.dataset.id];if(s&&map)map.panTo([s.lat,s.lon]);openDetail(tr.dataset.id)};
+$('q').oninput=()=>{clearTimeout($('q')._t);$('q')._t=setTimeout(renderTable,150)};
+$('inview').checked=S.inview;$('inview').onchange=e=>{S.inview=e.target.checked;save();renderTable()};
+
+/* ================================================================ pages: favorites + about */
+let favLoading=false;
+async function loadFavs(force){
+  const ids=Object.keys(S.favs);if(!ids.length||favLoading){renderPage();return}
+  const need=ids.filter(id=>force||!series[id]).map(id=>S.favs[id]);
+  if(!need.length){renderPage();return}
+  favLoading=true;setBusy(1);renderPage();
+  try{await Promise.all([fetchHourly(need.filter(s=>!isCA(s))),fetchDailyCA(need.filter(isCA)),fetchMedians(need.filter(s=>!isCA(s)))])}catch(e){}
+  favLoading=false;setBusy(-1);renderPage();
+}
+function renderPage(){
+  const p=$('page');
+  if(S.tab==='about'){p.innerHTML=ABOUT;return}
+  if(S.tab!=='fav')return;
+  const favs=Object.values(S.favs);
+  if(!favs.length){p.innerHTML=`<div class="pg"><h2>Favorites</h2><div class="card"><p class="empty">No favorites yet.<br>Open a station and click ♥ to pin it here.</p></div></div>`;return}
+  const rows=favs.map(s=>[s,snap(s,S.days)]);
+  p.innerHTML=`<div class="pg"><h2>Favorites</h2><p class="sub">New snow window: ${S.days===0?'since midnight':S.days+' day'+(S.days>1?'s':'')} (change it on the New Snow tab)${favLoading?' · loading…':''}</p>
+   <div class="card"><table><thead><tr><th>Station</th><th>New (${uL()})</th><th>Depth (${uL()})</th><th>Temp (${uT()})</th><th>SWE (${uL()})</th><th>% med</th></tr></thead><tbody>
+   ${rows.sort((a,b)=>(b[1]?.acc??-1)-(a[1]?.acc??-1)).map(([s,sn])=>`<tr data-id="${esc(s.id)}"><td><b>${esc(s.n)}</b><small>${esc(s.r)} · ${esc(elev(s.e))} · ${sn?esc(fmtLast(sn.last,s.tz)):'—'}</small></td>
+     <td>${sn?`<span class="vb"><i style="background:${snowColor(sn.acc)}"></i>${lenTrace(sn.acc)}</span>`:'—'}</td><td>${sn?(sn.est?'~':'')+len(sn.depth):'—'}</td>
+     <td class="${(sn?.temp??0)>32?'warm':''}">${sn?tmp(sn.temp):'—'}</td><td>${sn?len(sn.swe,1):'—'}</td><td>${sn?.pct!=null?sn.pct+'%':'—'}</td></tr>`).join('')}</tbody></table></div></div>`;
+  p.querySelector('tbody').onclick=e=>{const tr=e.target.closest('tr[data-id]');if(tr)openDetail(tr.dataset.id)};
+}
+const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version 0.9 (limited release) · Buddy Climber</p>
+<p>SNOTEL snow depth, new snow, SWE and temperature with NWS 7-day snow forecasts, for backcountry skiers, climbers and anyone heading into the mountains.</p>
+<h3>Data sources</h3><ul>
+<li>US stations and 1991–2020 medians: USDA NRCS SNOTEL network (Air &amp; Water Database REST API).</li>
+<li>BC and Alberta snow pillows: the same NRCS database, which carries them as daily readings. (The Android app reads the BC River Forecast Centre and Alberta River Basins services directly; browsers are not allowed to call those.)</li>
+<li>Forecasts: NOAA National Weather Service (US); Environment Canada GEM models via Open-Meteo.com (Canada), and Open-Meteo model snowfall where NWS gives no amount (CC BY 4.0).</li>
+<li>Forecast map layers: NWS National Digital Forecast Database snowfall; Environment and Climate Change Canada HRDPS snowfall and snow radar (MSC GeoMet, Open Government Licence – Canada); NEXRAD radar tiles from the Iowa Environmental Mesonet (Iowa State University).</li>
+<li>Snowpack map layers: NOAA NOHRSC (SNODAS); ECCC CaLDAS snow depth.</li>
+<li>Avalanche forecasts: US avalanche centers via the National Avalanche Center’s avalanche.org map layer; Avalanche Canada and its partners. The map shows each zone’s overall rating only; always read the full forecast.</li>
+<li>Webcams: each camera belongs to its owner (credited on its card); images are shown only with the owner’s permission.</li>
+<li>Maps: Leaflet; Esri; © OpenStreetMap contributors; OpenTopoMap (CC-BY-SA).</li></ul>
+<h3>How “new snow” is computed</h3><p>SNOTEL reports hourly snow depth. Snow Buddy smooths it with a 7-hour running median and adds up every rise of 1" or more, letting the baseline follow settling and melt. It’s an estimate, not a measured snowboard value. Canadian pillows come in as daily readings, so their new snow is the sum of daily rises; pillows without a depth sensor use SWE × 10, and their depth (marked ~) is SWE ÷ 0.30.</p>
+<h3>Not in the web version</h3><p>New-snow alerts (phone notifications) stay in the Android app.</p>
+<p class="warnp">Do your own research and risk assessment. Check your regional avalanche forecast before entering the backcountry.</p></div>`;
+
+/* ================================================================ station drawer */
+let dId=null,dTab='fc';const fcCache={},histCache={};
+const ICON={snow:'<svg viewBox="0 0 24 24" fill="none" stroke="#1E88E5" stroke-width="2" stroke-linecap="round"><path d="M7 13a4 4 0 1 1 1-7.9A5 5 0 0 1 18 6a3.5 3.5 0 0 1 0 7z"/><path d="M8 17v4M6 19h4M15 17v4M13 19h4"/></svg>',
+  rain:'<svg viewBox="0 0 24 24" fill="none" stroke="#3949AB" stroke-width="2" stroke-linecap="round"><path d="M7 13a4 4 0 1 1 1-7.9A5 5 0 0 1 18 6a3.5 3.5 0 0 1 0 7z"/><path d="M8 16l-1 4M12 16l-1 4M16 16l-1 4"/></svg>',
+  cloud:'<svg viewBox="0 0 24 24" fill="#B0BEC5"><path d="M7 18a5 5 0 1 1 1.2-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 19 18z"/></svg>',
+  part:'<svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="4.5" fill="#FFB300"/><path d="M9 20a4 4 0 1 1 1-7.9A5 5 0 0 1 19.5 13 3.5 3.5 0 0 1 19 20z" fill="#CFD8DC"/></svg>',
+  sun:'<svg viewBox="0 0 24 24" fill="none" stroke="#FFB300" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="#FFB300"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  fog:'<svg viewBox="0 0 24 24" fill="none" stroke="#90A4AE" stroke-width="2" stroke-linecap="round"><path d="M4 9h16M3 13h18M5 17h14"/></svg>',
+  storm:'<svg viewBox="0 0 24 24"><path d="M7 14a4 4 0 1 1 1-7.9A5 5 0 0 1 18 7a3.5 3.5 0 0 1 0 7z" fill="#90A4AE"/><path d="M12 13l-2 5h3l-2 4" stroke="#F9A825" stroke-width="2" fill="none"/></svg>'};
+function wxIcon(s){s=(s||'').toLowerCase();return ICON[/snow/.test(s)?'snow':/thunder/.test(s)?'storm':/rain|shower|drizzle/.test(s)?'rain':/fog/.test(s)?'fog':/cloudy/.test(s)&&!/partly|mostly sunny/.test(s)?'cloud':/partly|mostly/.test(s)?'part':'sun']}
+const HEART_ON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.5-9.2C1 8.2 3.4 5 6.6 5c2 0 3.4 1 5.4 3 2-2 3.4-3 5.4-3 3.2 0 5.6 3.2 4.1 6.8C19.5 16.4 12 21 12 21z"/></svg>';
+const HEART_OFF=HEART_ON.replace('fill="currentColor"','fill="none" stroke="currentColor" stroke-width="2"');
+function stationFor(id){return byId[id]||S.favs[id]||null}
+function openDetail(id){
+  const s=stationFor(id);if(!s)return;dId=id;hideCard();
+  $('detail').hidden=false;$('dname').textContent=s.n;
+  $('dmeta').textContent=`${s.r} · ${elev(s.e)} · ${s.lat.toFixed(3)}, ${s.lon.toFixed(3)} · ${s.net==='SNTL'?'SNOTEL':s.net==='SNTLT'?'SNOTEL Lite':'Snow pillow'} ${s.id.split(':')[0]}`;
+  renderFavBtn();renderDStats();renderDTab();
+}
+function renderFavBtn(){const on=!!S.favs[dId];const b=$('fav');b.innerHTML=on?HEART_ON:HEART_OFF;b.setAttribute('aria-label',on?'Remove favorite':'Add favorite');b.title=b.getAttribute('aria-label')}
+$('fav').onclick=()=>{const s=stationFor(dId);if(!s)return;if(S.favs[dId])delete S.favs[dId];else S.favs[dId]={id:s.id,n:s.n,r:s.r,net:s.net,e:s.e,lat:s.lat,lon:s.lon,tz:s.tz};save();renderFavBtn();renderTable();if(S.tab==='fav')renderPage()};
+function renderDStats(){
+  const s=stationFor(dId),sn=s&&snap(s,S.days);
+  $('dstats').innerHTML=sn?[[lenTrace(sn.acc)+' '+uL(),`New, ${S.days===0?'today':S.days+' d'}`],[(sn.est?'~':'')+len(sn.depth)+' '+uL(),sn.est?'Depth (est.)':'Depth'],[len(sn.swe,1)+' '+uL(),'SWE'],
+    [sn.pct!=null?sn.pct+'%':'—','of median'],[tmp(sn.temp)+uT(),'Temp'],...(sn.wind!=null?[[wnd(sn.wind)+(sn.wdir!=null?' '+compass(sn.wdir):''),'Wind '+uW()]]:[]),[fmtLast(sn.last,s.tz),'Last report']]
+    .map(([a,b])=>`<div class="st"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join(''):'<div class="st"><span>Current readings load with the station’s region.</span></div>';
+}
+document.querySelectorAll('.dtabs button').forEach(b=>b.onclick=()=>{dTab=b.dataset.d;renderDTab()});
+$('dclose').onclick=()=>{$('detail').hidden=true;dId=null};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('detail').hidden)$('dclose').click();else if(!$('layers').hidden)$('layersBtn').click();else hideCard()}});
+function renderDTab(){
+  document.querySelectorAll('.dtabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.d===dTab));
+  const s=stationFor(dId);if(!s)return;const body=$('dbody');
+  const links=`<div class="links">${s.net!=='MSNT'?`<a class="btn" href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(s.id.split(':')[0])}" target="_blank" rel="noopener">NRCS station page</a>`:''}
+    ${!isCA(s)?`<a class="btn" href="https://forecast.weather.gov/MapClick.php?lat=${s.lat}&lon=${s.lon}" target="_blank" rel="noopener">NWS point forecast</a>`:''}
+    <a class="btn" href="https://www.google.com/maps?q=${s.lat},${s.lon}" target="_blank" rel="noopener">Google Maps</a></div>`;
+  if(dTab==='fc'){
+    const c=fcCache[s.id];
+    if(c&&Date.now()-c.at<30*60e3&&c.f){body.innerHTML=forecastHtml(c.f,s)+links;bindPeriods();drawBars(c.f);return}
+    body.innerHTML='<div class="center">Loading forecast…</div>';
+    const id=s.id;loadStationForecast(s).then(f=>{fcCache[id]={f,at:Date.now()};if(dId===id&&dTab==='fc')renderDTab()})
+      .catch(e=>{if(dId===id&&dTab==='fc')body.innerHTML=`<div class="center" style="color:var(--err)">Couldn’t load the forecast: ${esc(e.message)}</div>`+links});
+  }else{
+    const c=histCache[s.id];
+    if(c&&Date.now()-c.at<30*60e3){body.innerHTML=historyHtml(c.h,s)+links;drawHistory(c.h);return}
+    body.innerHTML='<div class="center">Loading this season…</div>';
+    const id=s.id;loadHistory(s).then(h=>{histCache[id]={h,at:Date.now()};if(dId===id&&dTab==='hist')renderDTab()})
+      .catch(e=>{if(dId===id&&dTab==='hist')body.innerHTML=`<div class="center" style="color:var(--err)">${esc(e.message)}</div>`+links});
+  }
+}
+async function omFull(s,model){
+  const u=`https://api.open-meteo.com/v1/forecast?latitude=${s.lat.toFixed(4)}&longitude=${s.lon.toFixed(4)}&elevation=${Math.round(s.e/3.28084)}${model?'&models='+model:''}&forecast_days=7&timezone=auto&hourly=snowfall,temperature_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,weather_code`;
+  const f=omToForecast(await getJSON(u,{timeout:30000}));
+  if(model==='gem_seamless'){f.area='ECCC GEM model';f.periods.forEach(p=>p.detail=p.detail.replace('weather model via Open-Meteo','Environment Canada GEM model via Open-Meteo'))}else f.area='Open-Meteo model';
+  return f;
+}
+async function loadStationForecast(s){
+  if(isCA(s))return omFull(s,'gem_seamless');
+  for(let i=0;i<2;i++){try{const p=await nwsPoint(s);const per=await nwsPeriods(p.f);
+    const f={periods:per,grid:null,area:p.a,src:'nws',gridUrl:p.g};
+    if(p.g)nwsGridTotal(p.g).then(t=>{f.grid=t;if(dId===s.id&&dTab==='fc'){const el=$('gridTot');if(el)el.textContent=t==null?'—':len(t,1)+' '+uL()}}).catch(()=>{});
+    return f}catch(e){}}
+  return omFull(s,null);
+}
+const rng=(lo,hi)=>hi<=0?'0 '+uL():Math.round(M()?lo*2.54:lo)===Math.round(M()?hi*2.54:hi)?len(hi)+' '+uL():len(lo)+'–'+len(hi)+' '+uL();
+function shortName(n){let s=n.replace('This Afternoon','Aft').replace('Tonight','Tngt').replace('Overnight','Ovn');const night=/ Night$/.test(s);let b=s.replace(/ Night$/,'');if(b.length>5)b=b.slice(0,3);return night?b+' N':b}
+function forecastHtml(f,s){
+  const ps=f.periods,tl=ps.reduce((a,p)=>a+(p.lo||0),0),th=ps.reduce((a,p)=>a+(p.hi||0),0);
+  const big=ps.filter(p=>(p.hi||0)>0).sort((a,b)=>b.hi-a.hi)[0];
+  const wc={};ps.forEach(p=>{if(p.windDir)wc[p.windDir]=(wc[p.windDir]||0)+1});const pw=Object.entries(wc).sort((a,b)=>b[1]-a[1])[0]?.[0];
+  const sp=ps.map(p=>{const n=(p.windSpeed.match(/\d+/g)||[]).map(Number);return n.length?n.reduce((a,b)=>a+b,0)/n.length:null}).filter(v=>v!=null);
+  const avgW=sp.length?Math.round(sp.reduce((a,b)=>a+b,0)/sp.length):null;
+  const gem=f.src!=='nws';
+  return`<div class="out"><h4>7-day snow outlook</h4><div class="sub">${esc(s.n)} · ${esc(elev(s.e))}${f.area?' · near '+esc(f.area):''}</div>
+   <div class="bigs">${gem?`<div class="big"><b>${len(th,1)} ${uL()}</b><span>Model total (7 days)</span></div><div class="big"><b>${(()=>{const t=ps.map(p=>p.tempF).filter(v=>v!=null);return t.length?tmp(Math.max(...t))+uT():'—'})()}</b><span>Warmest period</span></div>`
+     :`<div class="big"><b>${rng(tl,th)}</b><span>NWS total (text)</span></div><div class="big"><b id="gridTot">${f.grid==null?'…':len(f.grid,1)+' '+uL()}</b><span>NWS grid total</span></div>`}
+    <div class="big"><b>${big?len(big.hi)+' '+uL():'0 '+uL()}</b><span>Largest period${big?' ('+esc(big.name)+')':''}</span></div><div class="big"><b>${esc(pw||'—')}</b><span>${avgW!=null?'Wind · '+wnd(avgW)+' '+uW()+' avg':'Wind'}</span></div></div>
+   <div class="sub" style="text-align:left;margin-bottom:2px">Expected snow by period (${uL()})</div><div class="fig" id="bars" style="height:150px"></div>
+   <p class="note" style="text-align:left">${gem?(f.area==='ECCC GEM model'?'Environment Canada GEM models (HRDPS 2.5 km first) via Open-Meteo, adjusted to the station’s elevation. Snow is the model’s 10:1 snowfall, not an official forecast.':'NWS was unreachable, so this is Open-Meteo model snowfall, adjusted to the station’s elevation. Not an official forecast.')
+     :'Text ranges come from NWS period wording; the grid total sums NWS gridded snowfall for this point. NWS grids are ~2.5 km and may sit lower than the station.'}</p></div>
+   ${ps.map((p,i)=>`<div class="pc" data-i="${i}" tabindex="0" role="button" aria-expanded="false"><span class="ic">${wxIcon(p.short)}</span><div><div class="nm">${esc(p.name)}</div><div class="sub" style="color:var(--ink)">${esc(p.short)}</div>
+     ${(p.hi||0)>0?`<span class="sn">❄ ${rng(p.lo||0,p.hi)}</span>`:''}</div><div class="tp"><b style="color:${p.day?'var(--red)':'#1E88E5'}">${p.tempF==null?'—':tmp(p.tempF)+'°'}</b><span class="sub">${p.day?'High':'Low'}${p.pop!=null?' · '+p.pop+'%':''}</span></div>
+     <div class="wd">${esc((p.windDir+' '+p.windSpeed).trim())}</div><div class="dt">${esc(p.detail)}</div></div>`).join('')}`;
+}
+function bindPeriods(){$('dbody').querySelectorAll('.pc').forEach(c=>{const t=()=>{c.classList.toggle('open');c.setAttribute('aria-expanded',c.classList.contains('open'))};c.onclick=t;c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();t()}}})}
+function drawBars(f){
+  const el=$('bars');if(!el)return;const ps=f.periods;
+  const draw=()=>{const W=el.clientWidth,Hh=el.clientHeight,pl=30,pb=20,k=M()?2.54:1;if(W<80||Hh<60)return;
+    const mx0=Math.max(1,...ps.map(p=>(p.hi||0)*k)),st=niceStep(mx0),mx=Math.ceil(mx0/st)*st,n=ps.length||1,bw=(W-pl)/n;
+    const Y=v=>6+(1-v/mx)*(Hh-pb-6);let g='';
+    for(let v=0;v<=mx+1e-9;v+=st)g+=`<line x1="${pl}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl-4}" y="${Y(v)+3.5}" text-anchor="end">${+v.toFixed(1)}</text>`;
+    ps.forEach((p,i)=>{const x=pl+i*bw+bw*.18,w=bw*.64,lo=(p.lo||0)*k,hi=(p.hi||0)*k;
+      if(hi>0){g+=`<rect x="${x}" y="${Y(hi)}" width="${w}" height="${Y(lo)-Y(hi)}" fill="#90CAF9"/><rect x="${x}" y="${Y(lo)}" width="${w}" height="${Y(0)-Y(lo)}" fill="#1E88E5"/>`}
+      if(W>380||i%2===0)g+=`<text x="${x+w/2}" y="${Hh-5}" text-anchor="middle">${esc(shortName(p.name))}</text>`});
+    el.innerHTML=`<svg>${g}</svg>`};
+  draw();if(!el._ro){el._ro=new ResizeObserver(draw);el._ro.observe(el)}
+}
+function niceStep(r){const raw=r/4||1,m=10**Math.floor(Math.log10(raw)),n=raw/m;return m*(n<1.5?1:n<3?2:n<7?5:10)}
+
+async function loadHistory(s){
+  const now=new Date(),wy=now.getMonth()>=9?now.getFullYear():now.getFullYear()-1,b=wy+'-10-01';
+  const d=await getJSON(API+'data?stationTriplets='+s.id+'&elements=WTEQ,SNWD,TOBS&duration=DAILY&beginDate='+b+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
+  const rec=d[0];if(!rec)throw new Error('No history for '+s.n);
+  const dates=[];for(let x=new Date(b+'T12:00');x<=now;x=addDays(x,1))dates.push(dstr(x));
+  const al=(code,key)=>{const e=(rec.data||[]).find(x=>x.stationElement.elementCode===code);const m={};(e?.values||[]).forEach(v=>m[v.date.slice(0,10)]=v[key]);return dates.map(x=>m[x]??null)};
+  const we=(rec.data||[]).find(x=>x.stationElement.elementCode==='WTEQ'),pk=we?.timingCentralTendencies?.medianPeak;
+  return{dates,swe:al('WTEQ','value'),sweMed:al('WTEQ','median'),depth:al('SNWD','value'),depthMed:al('SNWD','median'),temp:al('TOBS','value'),
+    peak:pk&&pk.value!=null?pk.value:null,peakDate:pk&&pk.month?MON[pk.month-1]+' '+pk.day:null};
+}
+function historyHtml(h,s){
+  let li=-1;for(let i=h.swe.length-1;i>=0;i--)if(h.swe[i]!=null){li=i;break}
+  const sw=li>=0?h.swe[li]:null,md=li>=0?h.sweMed[li]:null,pct=sw!=null&&md>0?Math.round(sw/md*100):null;
+  return`<div class="out"><div class="bigs"><div class="big"><b>${sw==null?'—':len(sw,1)+' '+uL()}</b><span>SWE now</span></div><div class="big"><b>${pct==null?'—':pct+'%'}</b><span>of median for date</span></div></div>
+    ${h.peak!=null?`<div class="sub">Median peak: ${len(h.peak,1)} ${uL()} around ${esc(h.peakDate||'spring')}</div>`:''}</div>
+   ${h.swe.some(v=>v!=null)?`<div class="cc"><h5>Snow water equivalent</h5><div class="fig" id="hSwe"></div><div class="keys"><span><i style="border-color:#1E88E5"></i>This year</span>${h.sweMed.some(v=>v!=null)?'<span><i style="border-color:#888;border-top-style:dashed"></i>Median</span>':''}</div></div>`:''}
+   ${h.depth.some(v=>v!=null)?`<div class="cc"><h5>Snow depth</h5><div class="fig" id="hDep"></div><div class="keys"><span><i style="border-color:#3949AB"></i>This year</span>${h.depthMed.some(v=>v!=null)?'<span><i style="border-color:#888;border-top-style:dashed"></i>Median</span>':''}</div></div>`:''}
+   ${h.temp.some(v=>v!=null)?`<div class="cc"><h5>Observed temperature</h5><div class="fig" id="hTmp"></div><div class="keys"><span><i style="border-color:#F57C00"></i>Daily</span><span><i style="border-color:#E53935;border-top-style:dashed"></i>Freezing</span></div></div>`:''}
+   <p class="note">Water year to date (since Oct 1). ${isCA(s)?'Canadian pillow data and medians as carried by NRCS.':'Median = NRCS 1991–2020 normal.'}</p>`;
+}
+function drawHistory(h){
+  const k=M()?2.54:1,cv=a=>a.map(v=>v==null?null:v*k),tv=a=>a.map(v=>v==null?null:M()?(v-32)*5/9:v);
+  lineChart($('hSwe'),h.dates,[{v:cv(h.sweMed),c:'#888',dash:1,n:'Median'},{v:cv(h.swe),c:'#1E88E5',n:'This year'}],uL(),true);
+  lineChart($('hDep'),h.dates,[{v:cv(h.depthMed),c:'#888',dash:1,n:'Median'},{v:cv(h.depth),c:'#3949AB',n:'This year'}],uL(),true);
+  lineChart($('hTmp'),h.dates,[{v:tv(h.temp),c:'#F57C00',n:'Temp'}],uT(),false,M()?0:32);
+}
+/* line chart with a hover read-out; null values break the line */
+function lineChart(el,dates,series,unit,zero,ref){
+  if(!el)return;
+  const draw=()=>{
+    const W=el.clientWidth,Hh=el.clientHeight,pl=34,pb=18,pt=6,n=dates.length;if(W<80||Hh<60)return;
+    const all=series.flatMap(s=>s.v.filter(v=>v!=null)).concat(ref!=null?[ref]:[]);if(!all.length){el.innerHTML='';return}
+    let lo=zero?Math.min(0,...all):Math.min(...all),hi=Math.max(...all);if(hi-lo<1e-6){hi+=1;if(!zero)lo-=1}
+    const st=niceStep(hi-lo);lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;
+    const X=i=>pl+(W-pl-4)*i/Math.max(1,n-1),Y=v=>pt+(1-(v-lo)/(hi-lo))*(Hh-pb-pt);let g='';
+    for(let v=lo;v<=hi+st/2;v+=st)g+=`<line x1="${pl}" x2="${W-4}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl-5}" y="${Y(v)+3.5}" text-anchor="end">${+v.toFixed(st<1?1:0)}</text>`;
+    dates.forEach((d,i)=>{if(d.slice(8)==='01'){g+=`<text x="${X(i)+2}" y="${Hh-4}">${MON[+d.slice(5,7)-1]}</text><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${Hh-pb}" stroke="var(--line)" stroke-dasharray="2 3"/>`}});
+    if(ref!=null)g+=`<line x1="${pl}" x2="${W-4}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="#E53935" stroke-opacity=".6" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+    for(const s of series){let p='',on=false;s.v.forEach((v,i)=>{if(v==null){on=false;return}p+=(on?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1);on=true});
+      g+=`<path d="${p}" fill="none" stroke="${s.c}" stroke-width="${s.dash?1.6:2.2}" ${s.dash?'stroke-dasharray="6 4"':''}/>`}
+    g+=`<line id="cx" x1="0" x2="0" y1="${pt}" y2="${Hh-pb}" stroke="var(--mute)" visibility="hidden"/>`;
+    el.innerHTML=`<svg>${g}</svg><div class="tip"></div>`;
+    const svg=el.firstChild,tip=el.lastChild,cx=svg.querySelector('#cx');
+    svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),i=Math.round((e.clientX-r.left-pl)/(W-pl-4)*(n-1));if(i<0||i>=n){tip.style.display='none';return}
+      cx.setAttribute('x1',X(i));cx.setAttribute('x2',X(i));cx.setAttribute('visibility','visible');
+      const d=dates[i];tip.innerHTML=`<b>${MON[+d.slice(5,7)-1]} ${+d.slice(8)}</b>`+series.slice().reverse().map(s=>`<br>${esc(s.n)}: ${s.v[i]==null?'—':(+s.v[i].toFixed(1))+' '+unit}`).join('');
+      tip.style.display='block';const x=X(i);tip.style.left=(x>W*.6?x-tip.offsetWidth-8:x+8)+'px';tip.style.top='4px'};
+    svg.onmouseleave=()=>{tip.style.display='none';cx.setAttribute('visibility','hidden')};
+  };
+  draw();if(!el._ro){el._ro=new ResizeObserver(()=>el.isConnected&&draw());el._ro.observe(el)}
+}
+
+/* ================================================================ wiring */
+function renderAll(){
+  computeSnaps();
+  if(['pack','new','fc'].includes(S.tab)){renderMarkers();renderRasters();renderAvy();renderCams();renderTable();renderLegend();updateCredits()}
+  else renderPage();
+  if(dId&&!$('detail').hidden)renderDStats();
+}
+function setTab(t){
+  S.tab=t;save();hideCard();
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));
+  const mapTab=['pack','new','fc'].includes(t);
+  $('main').style.display=mapTab?'':'none';$('page').style.display=mapTab?'none':'block';
+  $('layersBtn').hidden=t==='new';if(t==='new')$('layers').hidden=true;
+  renderStrip();showSlow();
+  if(mapTab){setTimeout(()=>map&&map.invalidateSize(),0);rasterKey='';
+    if(loadedRegion!==S.region)loadRegion();
+    if(t==='fc')loadForecast();if(t==='new'&&S.avy)loadAvy()}
+  if(t==='fav')loadFavs();
+  renderAll();
+}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+$('region').innerHTML=REGIONS.map(([c,n])=>`<option value="${c}">${esc(n)}</option>`).join('');
+$('region').value=S.region;
+$('region').onchange=async e=>{S.region=e.target.value;save();outlooks={};fcRegion=null;stations=[];await loadRegion();if(S.tab==='fc')loadForecast(true)};
+$('units').onclick=()=>{S.metric=!S.metric;save();$('units').textContent=S.metric?'Metric units':'US units';rasterKey='';renderAll();if(dId)renderDTab()};
+$('units').textContent=S.metric?'Metric units':'US units';
+$('refresh').onclick=async()=>{if(S.tab==='fc'){await loadForecast(true)}else if(S.tab==='fav'){loadFavs(true)}else{await loadRegion(true)}if(S.tab==='new'&&S.avy){avyAt=0;loadAvy()}};
+function setSide(open){sideOpen=open;$('main').classList.toggle('noside',!open);const b=$('sideBtn');b.setAttribute('aria-expanded',open);b.title=open?'Hide station list':'Show station list';
+  setTimeout(()=>{if(map)map.invalidateSize()},0);if(open)renderTable()}
+$('sideBtn').onclick=()=>setSide(!sideOpen);
+$('legend').open=S.legend&&!(innerWidth<700&&!store.get('sb2',null));$('legend').ontoggle=()=>{S.legend=$('legend').open;save()};
+const hh=()=>document.documentElement.style.setProperty('--hh',$('hdr').offsetHeight+'px');new ResizeObserver(hh).observe($('hdr'));hh();
+try{initMap()}catch(e){$('mapwrap').innerHTML='<p class="empty">The map library could not load. Check your internet connection and reload.</p>'}
+setTab(S.tab);
+if(!['pack','new','fc'].includes(S.tab))loadRegion();
+/* installable app: the service worker only runs on the hosted (https) copy */
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
