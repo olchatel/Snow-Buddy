@@ -42,7 +42,8 @@ nav button:hover{background:rgba(255,255,255,.08);color:#fff}
 nav button[aria-current=page]{background:rgba(100,181,246,.22);color:#fff}
 .tr{margin-left:auto;display:flex;gap:8px;align-items:center}
 .top select,.top .ib{height:36px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;padding:0 10px}
-.top select option{color:#1b2530}
+.top select{color-scheme:dark}
+.top select option{background:#2C3E50;color:#fff}
 .ib{display:inline-flex;align-items:center;gap:6px}
 .ib svg{width:18px;height:18px}
 #prog{height:3px;background:var(--pric);position:relative;overflow:hidden}
@@ -258,13 +259,13 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const DEF={tab:'pack',region:'CO',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
+const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
   cams:true,avy:false,favs:{},view:null,inview:false,sort:{},legend:true};
 const S=Object.assign(JSON.parse(JSON.stringify(DEF)),store.get('sb2',{}));
 for(const k of ['snow','fcl'])S[k]=Object.assign({},DEF[k],S[k]||{});
-if(!RNAME[S.region])S.region='CO';
+if(!RNAME[S.region])S.region='ID';
 const save=()=>store.set('sb2',S);
 const pad=n=>String(n).padStart(2,'0');
 const dstr=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -545,7 +546,7 @@ function initMap(){
   map.createPane('avy');map.getPane('avy').style.zIndex=380;
   rasterG=L.layerGroup().addTo(map);avyG=L.layerGroup().addTo(map);camG=L.layerGroup().addTo(map);markerG=L.layerGroup().addTo(map);
   setBase();
-  if(S.view)map.setView(S.view.c,S.view.z);else map.setView([39,-106],6);
+  if(S.view)map.setView(S.view.c,S.view.z);else map.setView([44.6,-114.6],6);
   let lab=null;
   map.on('zoomend',()=>{const l=map.getZoom()>=labelZoom();if(l!==lab){lab=l;renderMarkers()}});
   map.on('moveend',()=>{const c=map.getCenter();S.view={c:[+c.lat.toFixed(4),+c.lng.toFixed(4)],z:map.getZoom()};save();if(S.inview)renderTable()});
