@@ -258,6 +258,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surf2)}
   <div class="dtabs" role="tablist"><button data-d="fc" aria-selected="true">Forecast</button><button data-d="hist" aria-selected="false">History</button></div>
   <div class="dbody" id="dbody"></div>
 </div>
+<script data-goatcounter="https://snowbuddy.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 {
@@ -275,7 +276,15 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
 const APP_VERSION='0.9.1';
+/* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
+function gcEvent(path,title){
+  if(location.protocol!=='https:')return;
+  const go=()=>{try{window.goatcounter.count({path,title:title||path,event:true})}catch(e){}};
+  if(window.goatcounter&&window.goatcounter.count)go();
+  else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
+}
 const WHATS_NEW={date:'December 12, 2026',items:[
+  'Anonymous usage counts (no cookies, nothing personal) to help improve Snow Buddy. Details on the About tab.',
   'On tablets and phones the map now fills the screen; the station list opens from the tab at the bottom of the map.',
   'Map credits moved behind the ⓘ button in the corner of the map.',
   'Updated link for the Brundage Summit webcam.',
@@ -930,6 +939,7 @@ const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version
 <li>Webcams: each camera belongs to its owner (credited on its card); images are shown only with the owner’s permission.</li>
 <li>Maps: Leaflet; Esri; © OpenStreetMap contributors; OpenTopoMap (CC-BY-SA).</li></ul>
 <h3>How “new snow” is computed</h3><p>SNOTEL reports hourly snow depth. Snow Buddy smooths it with a 7-hour running median and adds up every rise of 1" or more, letting the baseline follow settling and melt. It’s an estimate, not a measured snowboard value. Canadian pillows come in as daily readings, so their new snow is the sum of daily rises; pillows without a depth sensor use SWE × 10, and their depth (marked ~) is SWE ÷ 0.30.</p>
+<h3>Usage counts</h3><p>Snow Buddy counts visits and a few actions (which tab, which state or province, station pages opened, installed app or browser, and the version) with GoatCounter. It sets no cookies and collects nothing that identifies you. Ad blockers may stop the count, which is fine.</p>
 <h3>Not in the web version</h3><p>New-snow alerts (phone notifications) stay in the Android app.</p>
 <p class="warnp">Do your own research and risk assessment. Check your regional avalanche forecast before entering the backcountry.</p></div>`;
 
@@ -947,7 +957,7 @@ const HEART_ON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.
 const HEART_OFF=HEART_ON.replace('fill="currentColor"','fill="none" stroke="currentColor" stroke-width="2"');
 function stationFor(id){return byId[id]||S.favs[id]||null}
 function openDetail(id){
-  const s=stationFor(id);if(!s)return;dId=id;hideCard();
+  const s=stationFor(id);if(!s)return;gcEvent('station-open','Station opened');dId=id;hideCard();
   $('detail').hidden=false;$('dname').textContent=s.n;
   $('dmeta').textContent=`${s.r} · ${elev(s.e)} · ${s.lat.toFixed(3)}, ${s.lon.toFixed(3)} · ${s.net==='SNTL'?'SNOTEL':s.net==='SNTLT'?'SNOTEL Lite':'Snow pillow'} ${s.id.split(':')[0]}`;
   renderFavBtn();renderDStats();renderDTab();
@@ -1091,7 +1101,8 @@ function renderAll(){
   else renderPage();
   if(dId&&!$('detail').hidden)renderDStats();
 }
-function setTab(t){
+function setTab(t,user){
+  if(user&&t!==S.tab)gcEvent('tab-'+t,'Tab: '+t);
   S.tab=t;save();hideCard();
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));
   const mapTab=['pack','new','fc'].includes(t);
@@ -1104,10 +1115,10 @@ function setTab(t){
   if(t==='fav')loadFavs();
   renderAll();
 }
-document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab,true));
 $('region').innerHTML=REGIONS.map(([c,n])=>`<option value="${c}">${esc(n)}</option>`).join('');
 $('region').value=S.region;
-$('region').onchange=async e=>{S.region=e.target.value;save();outlooks={};fcRegion=null;stations=[];await loadRegion();if(S.tab==='fc')loadForecast(true)};
+$('region').onchange=async e=>{S.region=e.target.value;save();gcEvent('region-'+S.region,'Region: '+(RNAME[S.region]||S.region));outlooks={};fcRegion=null;stations=[];await loadRegion();if(S.tab==='fc')loadForecast(true)};
 $('units').onclick=()=>{S.metric=!S.metric;save();$('units').textContent=S.metric?'Metric units':'US units';rasterKey='';renderAll();if(dId)renderDTab()};
 $('units').textContent=S.metric?'Metric units':'US units';
 $('refresh').onclick=async()=>{if(S.tab==='fc'){await loadForecast(true)}else if(S.tab==='fav'){loadFavs(true)}else{await loadRegion(true)}if(S.tab==='new'&&S.avy){avyAt=0;loadAvy()}};
@@ -1130,6 +1141,10 @@ if(!['pack','new','fc'].includes(S.tab))loadRegion();
    $('wn').onclick=e=>{if(e.target.id==='wn')done()};
    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('wn').hidden)done()});
  }else store.set('sb2-ver',APP_VERSION);}
+{const inst=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ gcEvent(inst?'launch-installed':'launch-browser',inst?'Opened as installed app':'Opened in browser');
+ gcEvent('version-'+APP_VERSION,'Version '+APP_VERSION);
+ gcEvent('start-region-'+S.region,'Start region: '+(RNAME[S.region]||S.region));}
 /* installable app: the service worker only runs on the hosted (https) copy */
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
