@@ -183,6 +183,11 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surf2)}
 .keys i{display:inline-block;width:16px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:4px}
 .links{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .center{display:flex;justify-content:center;padding:40px;color:var(--mute)}
+#wn{position:fixed;inset:0;z-index:3000;background:rgba(10,20,30,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+#wn .card{width:min(440px,100%);padding:20px 22px 18px;position:relative}
+#wn h3{margin:0 0 2px;font-size:20px}
+#wn ul{margin:10px 0 16px;padding-left:20px}#wn li{margin:4px 0}
+#wn .links{justify-content:flex-end;margin-top:0}
 @media (max-width:1000px){
  /* stacked: the map fills the screen; an open station list takes the lower part */
  main,main.noside{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
@@ -244,6 +249,8 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surf2)}
   </aside>
 </main>
 <section id="page"></section>
+<div id="wn" hidden role="dialog" aria-modal="true" aria-labelledby="wnT"><div class="card"><h3 id="wnT"></h3><div class="sub" id="wnD"></div><ul id="wnL"></ul>
+  <div class="links"><a class="btn" id="wnMore" href="whats-new.html" target="_blank" rel="noopener">See what’s new</a><button class="btn pri" id="wnOk">Got it</button></div></div></div>
 <div class="drawer" id="detail" hidden>
   <div class="dh"><h3 id="dname"></h3><div class="sub" id="dmeta"></div>
     <button id="fav" aria-label="Add favorite"></button><button class="x" id="dclose" aria-label="Close">×</button></div>
@@ -267,10 +274,17 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const APP_VERSION='0.9.1';
+const WHATS_NEW={date:'December 12, 2026',items:[
+  'On tablets and phones the map now fills the screen; the station list opens from the tab at the bottom of the map.',
+  'Map credits moved behind the ⓘ button in the corner of the map.',
+  'Updated link for the Brundage Summit webcam.',
+  'This “What’s new” note after each update.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
   cams:true,avy:false,favs:{},view:null,inview:false,sort:{},legend:true};
+const HAD_PREFS=store.get('sb2',null)!=null; /* used the app before this load */
 const S=Object.assign(JSON.parse(JSON.stringify(DEF)),store.get('sb2',{}));
 for(const k of ['snow','fcl'])S[k]=Object.assign({},DEF[k],S[k]||{});
 if(!RNAME[S.region])S.region='ID';
@@ -904,7 +918,7 @@ function renderPage(){
      <td class="${(sn?.temp??0)>32?'warm':''}">${sn?tmp(sn.temp):'—'}</td><td>${sn?len(sn.swe,1):'—'}</td><td>${sn?.pct!=null?sn.pct+'%':'—'}</td></tr>`).join('')}</tbody></table></div></div>`;
   p.querySelector('tbody').onclick=e=>{const tr=e.target.closest('tr[data-id]');if(tr)openDetail(tr.dataset.id)};
 }
-const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version 0.9 (limited release) · Buddy Climber</p>
+const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version ${APP_VERSION} (limited release) · Buddy Climber · <a href="whats-new.html" target="_blank" rel="noopener">What’s new</a></p>
 <p>SNOTEL snow depth, new snow, SWE and temperature with NWS 7-day snow forecasts, for backcountry skiers, climbers and anyone heading into the mountains.</p>
 <h3>Data sources</h3><ul>
 <li>US stations and 1991–2020 medians: USDA NRCS SNOTEL network (Air &amp; Water Database REST API).</li>
@@ -1105,6 +1119,17 @@ const hh=()=>document.documentElement.style.setProperty('--hh',$('hdr').offsetHe
 try{initMap();L.DomEvent.disableClickPropagation($('credits'));L.DomEvent.disableScrollPropagation($('credits'))}catch(e){$('mapwrap').innerHTML='<p class="empty">The map library could not load. Check your internet connection and reload.</p>'}
 setTab(S.tab);
 if(!['pack','new','fc'].includes(S.tab))loadRegion();
+/* one-time "What's new" after an update: people who used an earlier version (they have saved settings) see it once */
+{const seen=store.get('sb2-ver',null);
+ const done=()=>{store.set('sb2-ver',APP_VERSION);$('wn').hidden=true};
+ if(seen!==APP_VERSION&&(seen!=null||HAD_PREFS)){
+   $('wnT').textContent='Snow Buddy updated to '+APP_VERSION;$('wnD').textContent=WHATS_NEW.date;
+   $('wnL').innerHTML=WHATS_NEW.items.map(t=>`<li>${esc(t)}</li>`).join('');
+   $('wn').hidden=false;$('wnOk').focus();
+   $('wnOk').onclick=done;$('wnMore').addEventListener('click',done);
+   $('wn').onclick=e=>{if(e.target.id==='wn')done()};
+   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('wn').hidden)done()});
+ }else store.set('sb2-ver',APP_VERSION);}
 /* installable app: the service worker only runs on the hosted (https) copy */
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
