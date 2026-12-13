@@ -1,7 +1,7 @@
 // Snow Buddy service worker: makes the app installable and lets it open without a connection.
 // The app's own files are fetched fresh from the network first (so updates show up right away)
 // and the cached copy is used only when offline. Weather and snow data are never cached here.
-const VERSION = '0.9.1';
+const VERSION = '0.9.2';
 const CACHE = 'snow-buddy-' + VERSION;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './whats-new.html'];
 
@@ -11,7 +11,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('snow-buddy-') && !k.startsWith('snow-buddy-alps-') && k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 

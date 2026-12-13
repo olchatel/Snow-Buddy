@@ -275,7 +275,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.1';
+const APP_VERSION='0.9.2';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -283,16 +283,13 @@ function gcEvent(path,title){
   if(window.goatcounter&&window.goatcounter.count)go();
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
-const WHATS_NEW={date:'December 12, 2026',items:[
-  'Anonymous usage counts (no cookies, nothing personal) to help improve Snow Buddy. Details on the About tab.',
-  'On tablets and phones the map now fills the screen; the station list opens from the tab at the bottom of the map.',
-  'Map credits moved behind the ⓘ button in the corner of the map.',
-  'Updated link for the Brundage Summit webcam.',
-  'This “What’s new” note after each update.']};
+const WHATS_NEW={date:'December 13, 2026',items:[
+  'Radar on the New Snow tab: switch it on with the Radar button above the map, and pick all precipitation or snow only, animation and opacity under Layers.',
+  'The Layers button now shows on the New Snow tab too, for the base map and radar.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
-  cams:true,avy:false,favs:{},view:null,inview:false,sort:{},legend:true};
+  cams:true,avy:false,nRadar:false,favs:{},view:null,inview:false,sort:{},legend:true};
 const HAD_PREFS=store.get('sb2',null)!=null; /* used the app before this load */
 const S=Object.assign(JSON.parse(JSON.stringify(DEF)),store.get('sb2',{}));
 for(const k of ['snow','fcl'])S[k]=Object.assign({},DEF[k],S[k]||{});
@@ -608,7 +605,7 @@ async function ecccRadarTimes(){
 }
 async function renderRasters(){
   const tab=S.tab,l=S.fcl,sn=S.snow;
-  const key=tab==='pack'?['p',sn.on,sn.src,sn.field].join():tab==='fc'?['f',l.eccc,l.ecccH,l.noaa,l.radar,l.radarMode,l.anim,Math.floor(Date.now()/300e3)].join():'n';
+  const key=tab==='pack'?['p',sn.on,sn.src,sn.field].join():tab==='fc'?['f',l.eccc,l.ecccH,l.noaa,l.radar,l.radarMode,l.anim,Math.floor(Date.now()/300e3)].join():['n',S.nRadar,l.radarMode,l.anim,Math.floor(Date.now()/300e3)].join();
   if(key===rasterKey){rasterG.eachLayer(x=>x._sbop&&x.setOpacity(x._sbop()));if(radarFrames.length)showFrame();return}
   rasterKey=key;rasterG.clearLayers();stopRadar();
   if(tab==='pack'&&sn.on){const ly=sn.src==='caldas'?geomet('CaLDAS-NSRPS_2.5km_SnowDepth',sn.op,{_t:Math.floor(Date.now()/(3*H))}):snodasLayer(sn.field,sn.op);ly._sbop=()=>S.snow.op;rasterG.addLayer(ly)}
@@ -618,6 +615,7 @@ async function renderRasters(){
     if(l.noaa){const ly=L.tileLayer.wms(NDFD,{layers:'ndfd.conus.totalsnowamt',format:'image/png',transparent:true,version:'1.1.1',styles:'',pane:'rast',opacity:l.noaaOp,maxNativeZoom:10,maxZoom:18,_t:Math.floor(Date.now()/H)});ly._sbop=()=>S.fcl.noaaOp;rasterG.addLayer(ly)}
     if(l.radar)await startRadar(key);
   }
+  if(tab==='new'&&S.nRadar)await startRadar(key);
   updateCredits();
 }
 async function startRadar(key){
@@ -761,7 +759,8 @@ function snowLegRows(){return legRows(SNOW_LEGEND.map(([l,v])=>[M()?(l==='18+'?'
 async function renderLegend(){
   const L_=$('legendBody');let h='';const u=uL();
   if(S.tab==='new'){h+=`<div class="lt">New snow (${u})</div>`+snowLegRows();
-    if(S.avy)h+=`<div class="lt">Avalanche danger</div>`+(avyLoading?'<div class="note">Loading avalanche forecasts…</div>':avyErr?`<div class="note" style="color:var(--err)">${esc(avyErr)}</div>`:legRows(AVY_SCALE,'sq'))}
+    if(S.avy)h+=`<div class="lt">Avalanche danger</div>`+(avyLoading?'<div class="note">Loading avalanche forecasts…</div>':avyErr?`<div class="note" style="color:var(--err)">${esc(avyErr)}</div>`:legRows(AVY_SCALE,'sq'));
+    if(S.nRadar&&S.fcl.radarMode==='snow')h+=`<div class="lt">Snow radar</div>`+glg('RADAR_1KM_RSNO')}
   if(S.tab==='fc'){h+=`<div class="lt">Forecast snow (${u})</div>`+snowLegRows();
     if(S.fcl.eccc)h+=`<div class="lt">ECCC model snow, ${S.fcl.ecccH} h (cm)</div>`+glg('HRDPS.CONTINENTAL_SN');
     if(S.fcl.noaa)h+=`<div class="lt">NWS forecast snow (in)</div><img class="leg" alt="" src="${NDFD}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetLegendGraphic&LAYER=ndfd.conus.totalsnowamt&FORMAT=image/png">`;
@@ -782,7 +781,7 @@ async function renderLegend(){
 function updateCredits(){
   const c=[BASES[S.base]?.cr];
   if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push('Stations: USDA NRCS')}
-  if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada')}
+  if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada');if(S.nRadar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   if(S.tab==='fc'){c.push('Forecasts: NOAA NWS; models via Open-Meteo');if(S.fcl.eccc)c.push('HRDPS: ECCC');if(S.fcl.noaa)c.push('NWS NDFD');if(S.fcl.radar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   $('credPop').innerHTML='<b>Map credits</b><ul>'+c.filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
 }
@@ -796,7 +795,8 @@ function renderStrip(){
   const t=S.tab,el=$('strip');
   if(t==='new')el.innerHTML=`<label class="sl">New snow: <b id="dl"></b><input type="range" id="days" min="0" max="10" step="1" value="${S.days}" aria-label="New snow window"></label>
     <button class="chip" id="camT" aria-pressed="${S.cams}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Webcams</button>
-    <button class="chip" id="avyT" aria-pressed="${S.avy}"><b>Avy</b> forecast</button><span id="status"></span>`;
+    <button class="chip" id="avyT" aria-pressed="${S.avy}"><b>Avy</b> forecast</button>
+    <button class="chip" id="radN" aria-pressed="${S.nRadar}">Radar</button><span id="status"></span>`;
   else if(t==='fc')el.innerHTML=`<label class="sl">Forecast new snow: <b id="dl"></b><input type="range" id="fdays" min="1" max="7" step="1" value="${S.fcDays}" aria-label="Forecast window"></label>
     <button class="chip" id="radT" aria-pressed="${S.fcl.radar}">Radar</button><span id="status"></span>`;
   else if(t==='pack')el.innerHTML=`<label class="sl" style="gap:8px">Stations:<select id="stf" aria-label="What station bubbles show"><option value="depth">Depth</option><option value="pct">% of median</option><option value="temp">Temp</option><option value="wind">Wind</option></select></label>
@@ -808,7 +808,8 @@ function renderStrip(){
   if($('fdays')){const upd=()=>dl.textContent=`next ${S.fcDays} day${S.fcDays>1?'s':''}`;upd();$('fdays').oninput=e=>{S.fcDays=+e.target.value;upd();save();renderAll()}}
   if($('camT'))$('camT').onclick=()=>{S.cams=!S.cams;save();hideCard();renderStrip();renderAll()};
   if($('avyT'))$('avyT').onclick=()=>{S.avy=!S.avy;save();hideCard();renderStrip();if(S.avy)loadAvy();renderAll()};
-  if($('radT'))$('radT').onclick=()=>{S.fcl.radar=!S.fcl.radar;save();renderStrip();renderAll()};
+  if($('radN'))$('radN').onclick=()=>{S.nRadar=!S.nRadar;save();renderStrip();renderLayers();renderAll()};
+  if($('radT'))$('radT').onclick=()=>{S.fcl.radar=!S.fcl.radar;save();renderStrip();renderLayers();renderAll()};
   if($('stf')){$('stf').value=S.stField;$('stf').onchange=e=>{S.stField=e.target.value;save();renderAll()}}
   if($('stOn'))$('stOn').onchange=e=>{S.stOn=e.target.checked;save();renderAll()};
   setStatus(lastStatus);
@@ -818,6 +819,10 @@ function setStatus(t){lastStatus=t;const s=$('status');if(s)s.textContent=t}
 const sw=(id,on)=>`<span class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}><span></span></span>`;
 const chipRow=(name,opts,cur)=>`<div class="chips">${opts.map(([v,l])=>`<button class="chip" data-g="${name}" data-v="${v}" aria-pressed="${String(v)===String(cur)}">${l}</button>`).join('')}</div>`;
 const opRow=(id,v)=>`<label class="op">Opacity<input type="range" id="${id}" min="0.2" max="1" step="0.05" value="${v}"></label>`;
+/* radar settings (type, animation, opacity) are shared by New Snow and Forecast; each tab has its own on/off */
+function radarSec(on){const l=S.fcl;
+  return`<div class="sec"><div class="sh">Radar${sw('raOn',on)}</div>`+(on?chipRow('rm',[['all','All precip (NOAA)'],['snow','Snow only (ECCC)']],l.radarMode)+`<label class="op" style="margin:6px 0">${sw('raAn',l.anim)} Animate last hour</label>`+opRow('raOp',l.radarOp)
+    +'<p class="note">All precip: US NEXRAD composite, every 5 min. Snow only: Environment Canada composite (Canada and the northern US), every 6 min.</p>':'')+'</div>'}
 function renderLayers(){
   const p=$('layers');if(p.hidden)return;const t=S.tab;
   let h=`<h3>${t==='fc'?'Forecast layers':'Layers'}</h3><div class="sh">Basemap</div>`+chipRow('base',Object.entries(BASES).map(([k,b])=>[k,b.label]),S.base);
@@ -833,17 +838,15 @@ function renderLayers(){
     if(l.eccc)h+=chipRow('ech',[[24,'Next 24 h'],[48,'Next 48 h']],l.ecccH)+opRow('ecOp',l.ecccOp)+'<p class="note">Environment Canada HRDPS model snow accumulation (10:1, cm), 2.5 km. Covers Canada and the northern US.</p>';
     h+=`</div><div class="sec"><div class="sh">Forecast snowfall: NOAA / NWS (NDFD)${sw('ndOn',l.noaa)}</div>`;
     if(l.noaa)h+=opRow('ndOp',l.noaaOp)+'<p class="note">Official NWS forecast snowfall total (lower 48 only).</p>';
-    h+=`</div><div class="sec"><div class="sh">Radar${sw('raOn',l.radar)}</div>`;
-    if(l.radar)h+=chipRow('rm',[['all','All precip (NOAA)'],['snow','Snow only (ECCC)']],l.radarMode)+`<label class="op" style="margin:6px 0">${sw('raAn',l.anim)} Animate last hour</label>`+opRow('raOp',l.radarOp);
-    h+='</div>';
+    h+='</div>'+radarSec(l.radar);
   }
-  if(t==='new')h+=`<div class="sec"><p class="note">Webcams and avalanche zones are switched on and off in the bar above the map.</p></div>`;
+  if(t==='new')h+=radarSec(S.nRadar)+`<div class="sec"><p class="note">Webcams and avalanche zones are switched on and off in the bar above the map.</p></div>`;
   p.innerHTML=h;
   p.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const g=b.dataset.g,v=b.dataset.v;
     if(g==='base'){S.base=v;setBase()}if(g==='src')S.snow.src=v;if(g==='field')S.snow.field=v;if(g==='ech')S.fcl.ecccH=+v;if(g==='rm')S.fcl.radarMode=v;
     save();renderLayers();renderAll()});
   const bind=(id,fn)=>{const e=$(id);if(e)e.onchange=()=>{fn(e);save();renderLayers();renderStrip();renderAll()}};
-  bind('snOn',e=>S.snow.on=e.checked);bind('stOn2',e=>S.stOn=e.checked);bind('ecOn',e=>S.fcl.eccc=e.checked);bind('ndOn',e=>S.fcl.noaa=e.checked);bind('raOn',e=>S.fcl.radar=e.checked);bind('raAn',e=>S.fcl.anim=e.checked);
+  bind('snOn',e=>S.snow.on=e.checked);bind('stOn2',e=>S.stOn=e.checked);bind('ecOn',e=>S.fcl.eccc=e.checked);bind('ndOn',e=>S.fcl.noaa=e.checked);bind('raOn',e=>{if(S.tab==='new')S.nRadar=e.checked;else S.fcl.radar=e.checked});bind('raAn',e=>S.fcl.anim=e.checked);
   const op=(id,fn)=>{const e=$(id);if(e)e.oninput=()=>{fn(+e.value);save();renderRasters();if(id==='raOp')showFrame()}};
   op('snOp',v=>S.snow.op=v);op('ecOp',v=>S.fcl.ecccOp=v);op('ndOp',v=>S.fcl.noaaOp=v);op('raOp',v=>S.fcl.radarOp=v);
 }
@@ -1107,7 +1110,7 @@ function setTab(t,user){
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t?'page':'false'));
   const mapTab=['pack','new','fc'].includes(t);
   $('main').style.display=mapTab?'':'none';$('page').style.display=mapTab?'none':'block';
-  $('layersBtn').hidden=t==='new';if(t==='new')$('layers').hidden=true;
+  $('layersBtn').hidden=false;
   renderStrip();showSlow();
   if(mapTab){setTimeout(()=>map&&map.invalidateSize(),0);rasterKey='';
     if(loadedRegion!==S.region)loadRegion();
