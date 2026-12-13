@@ -413,8 +413,12 @@ function snap(s,days){
     pct:m&&m.med>0&&m.swe!=null?Math.round(m.swe/m.med*100):null,med:m?.med??null,old:Date.now()+s.tz*H-last>3*D};
 }
 
+/* details of the last completed loads, shown in the ⓘ popup; the bar above the map shows only "Updated <time>" */
+const INFO={st:null,fc:null};
+const hm=d=>d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const secs=ms=>ms<10000?(ms/1000).toFixed(1)+' s':Math.round(ms/1000)+' s';
 async function loadRegion(force){
-  if(loading)return;loading=true;fails=0;setBusy(1);
+  if(loading)return;loading=true;fails=0;setBusy(1);const tLoad=Date.now();
   const r=S.region;
   try{
     setStatus('Loading station list…');
@@ -430,7 +434,8 @@ async function loadRegion(force){
     let tm=0;const part=()=>{done++;setStatus(`Loading readings… ${done}/${parts}`);clearTimeout(tm);tm=setTimeout(renderAll,300)};
     await Promise.all([fetchHourly(us,part),fetchDailyCA(ca,part),fetchMedians(us,part)]);
     clearTimeout(tm);updatedAt=new Date();renderAll();if(S.tab==='fc')setTimeout(()=>loadForecast(),0);
-    setStatus('Updated '+updatedAt.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+(fails?` · ${fails} request${fails>1?'s':''} failed, Refresh to retry`:''));
+    INFO.st={at:updatedAt,region:S.region,n:st.length,got:st.filter(s=>series[s.id]).length,ms:Date.now()-tLoad,fails};
+    setStatus('Updated '+hm(updatedAt)+(fails?' · some data missing (see ⓘ)':''));updateCredits();
   }catch(e){setStatus('Couldn’t load SNOTEL data: '+e.message+' · press Refresh to retry')}
   finally{loading=false;setBusy(-1)}
 }
@@ -548,12 +553,13 @@ async function loadForecast(force){
         try{const p=await nwsPoint(s);try{return await nwsPeriods(p.f)}catch(e){if(/HTTP (404|301)/.test(e.message)){delete PTS[s.id];store.set('sb2-nwspts',PTS)}throw e}}
         catch(e){return null}finally{clearTimeout(w);if(flagged){fcState.slow--;showSlow()}}};
       let per=await once();if(!per)per=await once();
-      if(per&&per.length)outlooks[s.id]=outlookFromNws(per,umod[s.id]);
+      if(per&&per.length){outlooks[s.id]=outlookFromNws(per,umod[s.id]);fcState.nwsOk=(fcState.nwsOk||0)+1}
       fcState.done++;setStatus(`Model ${Math.round(fcState.modelMs/1000)} s · NWS ${fcState.done}/${fcState.total}`);
       clearTimeout(tm);tm=setTimeout(renderAll,400);
     });
     clearTimeout(tm);fcState.nwsMs=Date.now()-t1;fcAt=Date.now();
-    setStatus(`Updated ${new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})} · Model ${Math.round(fcState.modelMs/1000)} s · NWS ${Math.round(fcState.nwsMs/1000)} s`);
+    INFO.fc={at:new Date(),region:S.region,modelMs:fcState.modelMs,nwsMs:fcState.nwsMs,nwsOk:fcState.nwsOk||0,us:us.length,ca:ca.length,n:Object.keys(outlooks).length,total:list.length};
+    setStatus('Updated '+hm(INFO.fc.at));updateCredits();
   }catch(e){setStatus('Couldn’t load forecasts: '+e.message)}
   finally{fcLoading=false;fcState.slow=0;showSlow();setBusy(-1);renderAll()}
 }
@@ -783,7 +789,10 @@ function updateCredits(){
   if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push('Stations: USDA NRCS')}
   if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada');if(S.nRadar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   if(S.tab==='fc'){c.push('Forecasts: NOAA NWS; models via Open-Meteo');if(S.fcl.eccc)c.push('HRDPS: ECCC');if(S.fcl.noaa)c.push('NWS NDFD');if(S.fcl.radar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
-  $('credPop').innerHTML='<b>Map credits</b><ul>'+c.filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
+  const d=[],st=INFO.st,fc=INFO.fc,rn=r=>r==='*'?'All West':RNAME[r]||r;
+  if(st)d.push(`Station readings: updated ${hm(st.at)} · ${rn(st.region)} · ${st.got} of ${st.n} stations · loaded in ${secs(st.ms)}`+(st.fails?` · ${st.fails} request${st.fails>1?'s':''} failed, Refresh to retry`:''));
+  if(fc)d.push(`Forecasts: updated ${hm(fc.at)} · ${rn(fc.region)} · Model ${secs(fc.modelMs)} · NWS ${secs(fc.nwsMs)}`+(fc.us?` · NWS text forecasts for ${fc.nwsOk} of ${fc.us} US stations${fc.nwsOk<fc.us?' (the rest use the model)':''}`:'')+(fc.ca?` · ${fc.ca} Canadian stations use the ECCC model`:''));
+  $('credPop').innerHTML=(d.length?'<b>Data status</b><ul>'+d.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul><b style="margin-top:8px">Map credits</b>':'<b>Map credits</b>')+'<ul>'+c.filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
 }
 function showCredits(open){$('credPop').hidden=!open;$('credBtn').setAttribute('aria-expanded',open)}
 $('credBtn').onclick=e=>{e.stopPropagation();showCredits($('credPop').hidden)};
