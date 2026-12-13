@@ -789,9 +789,9 @@ function updateCredits(){
   if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push('Stations: USDA NRCS')}
   if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada');if(S.nRadar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   if(S.tab==='fc'){c.push('Forecasts: NOAA NWS; models via Open-Meteo');if(S.fcl.eccc)c.push('HRDPS: ECCC');if(S.fcl.noaa)c.push('NWS NDFD');if(S.fcl.radar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
-  const d=[],st=INFO.st,fc=INFO.fc,rn=r=>r==='*'?'All West':RNAME[r]||r;
-  if(st)d.push(`Station readings: updated ${hm(st.at)} · ${rn(st.region)} · ${st.got} of ${st.n} stations · loaded in ${secs(st.ms)}`+(st.fails?` · ${st.fails} request${st.fails>1?'s':''} failed, Refresh to retry`:''));
-  if(fc)d.push(`Forecasts: updated ${hm(fc.at)} · ${rn(fc.region)} · Model ${secs(fc.modelMs)} · NWS ${secs(fc.nwsMs)}`+(fc.us?` · NWS text forecasts for ${fc.nwsOk} of ${fc.us} US stations${fc.nwsOk<fc.us?' (the rest use the model)':''}`:'')+(fc.ca?` · ${fc.ca} Canadian stations use the ECCC model`:''));
+  const d=[],st=INFO.st,fc=INFO.fc;
+  if(st)d.push('Stations: Updated '+hm(st.at)+(st.fails?` · ${st.fails} request${st.fails>1?'s':''} failed, Refresh to retry`:''));
+  if(fc)d.push(`Forecast: Updated ${hm(fc.at)} · Model ${Math.round(fc.modelMs/1000)} s · NWS ${Math.round(fc.nwsMs/1000)} s`);
   $('credPop').innerHTML=(d.length?'<b>Data status</b><ul>'+d.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul><b style="margin-top:8px">Map credits</b>':'<b>Map credits</b>')+'<ul>'+c.filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
 }
 function showCredits(open){$('credPop').hidden=!open;$('credBtn').setAttribute('aria-expanded',open)}
@@ -808,8 +808,7 @@ function renderStrip(){
     <button class="chip" id="radN" aria-pressed="${S.nRadar}">Radar</button><span id="status"></span>`;
   else if(t==='fc')el.innerHTML=`<label class="sl">Forecast new snow: <b id="dl"></b><input type="range" id="fdays" min="1" max="7" step="1" value="${S.fcDays}" aria-label="Forecast window"></label>
     <button class="chip" id="radT" aria-pressed="${S.fcl.radar}">Radar</button><span id="status"></span>`;
-  else if(t==='pack')el.innerHTML=`<label class="sl" style="gap:8px">Stations:<select id="stf" aria-label="What station bubbles show"><option value="depth">Depth</option><option value="pct">% of median</option><option value="temp">Temp</option><option value="wind">Wind</option></select></label>
-    <label class="sl" style="gap:8px;font-weight:400;color:var(--mute)"><span class="sw"><input type="checkbox" id="stOn" ${S.stOn?'checked':''}><span></span></span>Show stations</label><span id="status"></span>`;
+  else if(t==='pack')el.innerHTML=`<label class="sl" style="gap:8px">Stations:<select id="stf" aria-label="What station bubbles show"><option value="depth">Depth</option><option value="pct">% of median</option><option value="temp">Temp</option><option value="wind">Wind</option></select></label><span id="status"></span>`;
   else el.innerHTML=`<span id="status"></span>`;
   const dl=$('dl');
   if($('days')){const upd=()=>dl.textContent=S.days===0?'since midnight':`last ${S.days} day${S.days>1?'s':''}`;upd();
