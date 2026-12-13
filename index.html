@@ -794,8 +794,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')showCredits(false)})
 function renderStrip(){
   const t=S.tab,el=$('strip');
   if(t==='new')el.innerHTML=`<label class="sl">New snow: <b id="dl"></b><input type="range" id="days" min="0" max="10" step="1" value="${S.days}" aria-label="New snow window"></label>
-    <button class="chip" id="camT" aria-pressed="${S.cams}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Webcams</button>
-    <button class="chip" id="avyT" aria-pressed="${S.avy}"><b>Avy</b> forecast</button>
+    <button class="chip" id="camT" aria-pressed="${S.cams}" aria-label="Webcams" title="Webcams"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    <button class="chip" id="avyT" aria-pressed="${S.avy}" title="Avalanche forecast"><b>Avy</b></button>
     <button class="chip" id="radN" aria-pressed="${S.nRadar}">Radar</button><span id="status"></span>`;
   else if(t==='fc')el.innerHTML=`<label class="sl">Forecast new snow: <b id="dl"></b><input type="range" id="fdays" min="1" max="7" step="1" value="${S.fcDays}" aria-label="Forecast window"></label>
     <button class="chip" id="radT" aria-pressed="${S.fcl.radar}">Radar</button><span id="status"></span>`;
