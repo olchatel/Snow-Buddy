@@ -280,7 +280,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.3';
+const APP_VERSION='0.9.4';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -289,9 +289,7 @@ function gcEvent(path,title){
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
 const WHATS_NEW={date:'December 14, 2026',items:[
-  'Resort uphill policies on the Snowpack tab, for about 200 US and 28 Canadian ski areas: click Resorts above the map, then a resort icon to see whether uphill travel is allowed, with a link to its policy.',
-  'The radar animation player now sits at the top of the map.',
-  'Station pages: the History view now shows the last 30 days.']};
+  'BC and Alberta station bubbles are no longer faded. Their daily readings reach the US database a few days late, which the app took for stations that had stopped reporting.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -416,7 +414,7 @@ function snap(s,days){
   const m=med[s.id];
   return{acc:accumulation(sr.basis||sr.d,since,sr.daily),depth:lastOf(sr.d)?.[1]??null,swe:lastOf(sr.w)?.[1]??null,temp:lastOf(sr.t)?.[1]??null,
     wind:recent(sr.ws),wdir:recent(sr.wd),last,est:!!sr.est,daily:sr.daily,
-    pct:m&&m.med>0&&m.swe!=null?Math.round(m.swe/m.med*100):null,med:m?.med??null,old:Date.now()+s.tz*H-last>3*D};
+    pct:m&&m.med>0&&m.swe!=null?Math.round(m.swe/m.med*100):null,med:m?.med??null,old:Date.now()+s.tz*H-last>(sr.daily?7:3)*D};  /* Canadian daily pillow data reaches NRCS 2–4 days late */
 }
 
 /* details of the last completed loads, shown in the ⓘ popup; the bar above the map shows only "Updated <time>" */
