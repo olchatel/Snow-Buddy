@@ -1,0 +1,48 @@
+# Downloads SNOTEL data from NRCS every hour and publishes it to the "data" branch, one file per state or province.
+# The app reads those files, so it works from places that can't reach NRCS and keeps working when NRCS is down.
+# The data branch is replaced each time (always a single commit), so the repository doesn't grow.
+name: Snow data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '5 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/snow-data.yml
+      - .github/scripts/snow-data.mjs
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: snow-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the previous files (kept for any region that fails this time)
+        run: |
+          mkdir -p out
+          if git fetch --depth=1 origin data; then git archive FETCH_HEAD | tar -x -C out; fi
+      - name: Download from NRCS
+        run: node .github/scripts/snow-data.mjs out
+      - name: Publish to the data branch
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Snow data $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push -q --force "https://github.com/$GITHUB_REPOSITORY.git" data
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Keep the schedule on (GitHub pauses it after 60 days without activity)
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/snow-data.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

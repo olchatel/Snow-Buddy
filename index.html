@@ -272,6 +272,8 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surf2)}
 'use strict';
 /* ================================================================ basics */
 const API='https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/';
+/* hourly copies of the NRCS data, made by .github/workflows/snow-data.yml; NRCS itself is the fallback */
+const DATA='https://raw.githubusercontent.com/olchatel/Snow-Buddy/data/';
 const GEOMET='https://geo.weather.gc.ca/geomet';
 const SNOW_SVC='https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer';
 const NDFD='https://digital.weather.gov/ndfd.conus/wms';
@@ -283,7 +285,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.5';
+const APP_VERSION='0.9.6';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -291,9 +293,9 @@ function gcEvent(path,title){
   if(window.goatcounter&&window.goatcounter.count)go();
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
-const WHATS_NEW={date:'December 14, 2026',items:[
-  'Resorts and webcams together: resorts with a webcam show a small camera badge on the Snowpack map, and their panel lists the webcams to open.',
-  'Bogus Basin and Soldier Mountain (Idaho) added to the resorts, from the webcam list.']};
+const WHATS_NEW={date:'December 24, 2026',items:[
+  'Snow Buddy now works from places that can’t reach the US snow database directly, such as Europe.',
+  'If that database goes down, you still see the last readings, with their time.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -375,13 +377,15 @@ async function fetchHourly(list,onPart){
   });
 }
 /* Canadian pillows reach the browser only through NRCS, as daily values (with the median) */
+function setDailyCA(id,d,w,t){let est=false,basis=null;
+  if(!d.length&&w.length){est=true;d=w.map(([t,v])=>[t,v/.3]);basis=w.map(([t,v])=>[t,v*10])}
+  series[id]={d,w,t,ws:[],wd:[],daily:true,est,basis}}
 async function fetchDailyCA(list,onPart){
   const now=new Date();
   await pool(chunk(list.map(s=>s.id),60),4,async ids=>{
     const d=await getJSON(API+'data?stationTriplets='+ids.join(',')+'&elements=SNWD,WTEQ,TOBS&duration=DAILY&beginDate='+dstr(addDays(now,-12))+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
-    for(const rec of d){const x=els(rec),w=vals(x.WTEQ);let dd=vals(x.SNWD),est=false,basis=null;
-      if(!dd.length&&w.length){est=true;dd=w.map(([t,v])=>[t,v/.3]);basis=w.map(([t,v])=>[t,v*10])}
-      series[rec.stationTriplet]={d:dd,w,t:vals(x.TOBS),ws:[],wd:[],daily:true,est,basis};
+    for(const rec of d){const x=els(rec),w=vals(x.WTEQ);
+      setDailyCA(rec.stationTriplet,vals(x.SNWD),w,vals(x.TOBS));
       setMed(rec.stationTriplet,x.WTEQ)}
     onPart&&onPart();
   });
@@ -394,6 +398,44 @@ async function fetchMedians(list,onPart){
     for(const rec of d)setMed(rec.stationTriplet,els(rec).WTEQ);
     onPart&&onPart();
   });
+}
+
+/* ---- the hourly copies (file format: see .github/scripts/snow-data.mjs) ---- */
+const FILES={},FILE_OLD=6*H;
+async function regionFile(r,force){
+  const c=FILES[r];if(c&&Date.now()-c.at<(force?6e4:10*6e4))return c.f;
+  const f=await getJSON(DATA+r+'.json',{timeout:30000});
+  if(f.v!==1||!Array.isArray(f.stations))throw new Error('Unexpected data file');
+  FILES[r]={f,at:Date.now()};return f;
+}
+/* one file per state or province; null if any is missing, so the caller can ask NRCS */
+async function regionFiles(rs,force){
+  try{
+    if(rs.includes('*'))rs=(await getJSON(DATA+'index.json',{timeout:30000})).regions;
+    return await Promise.all(rs.map(r=>regionFile(r,force)));
+  }catch(e){return null}
+}
+const oldest=fs=>Math.min(...fs.map(f=>f.t));
+/* old copies are used only when NRCS doesn't answer either */
+async function useFiles(fs){
+  if(!fs||!fs.length)return false;
+  if(Date.now()-oldest(fs)<FILE_OLD)return true;
+  try{const d=await getJSON(API+'data?stationTriplets=713:CO:SNTL&elements=WTEQ&duration=DAILY&beginDate='+dstr(addDays(new Date(),-3))+'&endDate='+dstr(new Date()),{timeout:15000,tries:1});return !d.length}
+  catch(e){return true}
+}
+function readFile(f,only){
+  const day0=Math.floor(f.t/D)*D;
+  for(const s of f.stations){
+    if(only&&!only.has(s.id))continue;
+    const h=f.hourly[s.id],d=f.daily[s.id];
+    const hv=k=>{const e=h&&h[k];if(!e)return[];const t0=parseT(e.b);return e.v.map((v,i)=>[t0+i*H,v]).filter(x=>x[1]!=null)};
+    const dv=(k,n)=>{const a=d&&d[k];if(!a)return[];const t0=parseT(d.b);return a.map((v,i)=>[t0+i*D,v]).filter(x=>x[1]!=null&&x[0]>=day0-n*D)};
+    delete med[s.id];delete series[s.id];
+    const w=dv('WTEQ',isCA(s)?12:4),l=w[w.length-1];
+    if(l)med[s.id]={swe:l[1],med:d.mWTEQ?.[Math.round((l[0]-parseT(d.b))/D)]??null,date:new Date(l[0]).toISOString().slice(0,10)};
+    if(isCA(s)){if(d)setDailyCA(s.id,dv('SNWD',12),w,dv('TOBS',12))}
+    else if(h)series[s.id]={d:hv('SNWD'),w:hv('WTEQ'),t:hv('TOBS'),ws:hv('WSPDV'),wd:hv('WDIRV'),daily:false};
+  }
 }
 
 /* New snow, ported from the app's SnowMath.accumulation: a 7-hour running median, then a ratchet that
@@ -424,26 +466,33 @@ function snap(s,days){
 /* details of the last completed loads, shown in the ⓘ popup; the bar above the map shows only "Updated <time>" */
 const INFO={st:null,fc:null};
 const hm=d=>d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+const hmd=d=>(Date.now()-d>20*H?d.toLocaleDateString([], {month:'short',day:'numeric'})+', ':'')+hm(d);
 const secs=ms=>ms<10000?(ms/1000).toFixed(1)+' s':Math.round(ms/1000)+' s';
 async function loadRegion(force){
   if(loading)return;loading=true;fails=0;setBusy(1);const tLoad=Date.now();
   const r=S.region;
   try{
-    setStatus('Loading station list…');
-    const st=await getStations(r);
+    setStatus('Loading readings…');
+    const files=await regionFiles([r],force);let fromFiles=await useFiles(files),st;
+    if(!fromFiles){setStatus('Loading station list…');
+      try{st=await getStations(r)}catch(e){if(!files)throw e;fromFiles=true}}
+    if(fromFiles)st=files.flatMap(f=>f.stations).sort((a,b)=>a.n.localeCompare(b.n));
     if(r!==S.region)return;
     if(loadedRegion!==r){series={};med={}}
     stations=st;byId={};for(const s of st)byId[s.id]=s;
     const regionChanged=loadedRegion!==r;loadedRegion=r;
     if(regionChanged&&S.fitted!==r){fitRegion();S.fitted=r;save()}
+    if(fromFiles)for(const f of files)readFile(f);
     renderAll();
+    if(!fromFiles){
     const us=st.filter(s=>!isCA(s)),ca=st.filter(isCA);
     const parts=Math.ceil(us.length/30)+Math.ceil(ca.length/60)+Math.ceil(us.length/60);let done=0;
     let tm=0;const part=()=>{done++;setStatus(`Loading readings… ${done}/${parts}`);clearTimeout(tm);tm=setTimeout(renderAll,300)};
     await Promise.all([fetchHourly(us,part),fetchDailyCA(ca,part),fetchMedians(us,part)]);
-    clearTimeout(tm);updatedAt=new Date();renderAll();if(S.tab==='fc')setTimeout(()=>loadForecast(),0);
+    clearTimeout(tm)}
+    updatedAt=fromFiles?new Date(oldest(files)):new Date();renderAll();if(S.tab==='fc')setTimeout(()=>loadForecast(),0);
     INFO.st={at:updatedAt,region:S.region,n:st.length,got:st.filter(s=>series[s.id]).length,ms:Date.now()-tLoad,fails};
-    setStatus('Updated '+hm(updatedAt)+(fails?' · some data missing (see ⓘ)':''));updateCredits();
+    setStatus('Updated '+hmd(updatedAt)+(fails?' · some data missing (see ⓘ)':''));updateCredits();
   }catch(e){setStatus('Couldn’t load SNOTEL data: '+e.message+' · press Refresh to retry')}
   finally{loading=false;setBusy(-1)}
 }
@@ -822,7 +871,7 @@ function updateCredits(){
   if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada');if(S.nRadar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   if(S.tab==='fc'){c.push('Forecasts: NOAA NWS; models via Open-Meteo');if(S.fcl.eccc)c.push('HRDPS: ECCC');if(S.fcl.noaa)c.push('NWS NDFD');if(S.fcl.radar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   const d=[],st=INFO.st,fc=INFO.fc;
-  if(st)d.push('Stations: Updated '+hm(st.at)+(st.fails?` · ${st.fails} request${st.fails>1?'s':''} failed, Refresh to retry`:''));
+  if(st)d.push('Stations: Updated '+hmd(st.at)+(st.fails?` · ${st.fails} request${st.fails>1?'s':''} failed, Refresh to retry`:''));
   if(fc)d.push(`Forecast: Updated ${hm(fc.at)} · Model ${Math.round(fc.modelMs/1000)} s · NWS ${Math.round(fc.nwsMs/1000)} s`);
   $('credPop').innerHTML=(d.length?'<b>Data status</b><ul>'+d.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul><b style="margin-top:8px">Map credits</b>':'<b>Map credits</b>')+'<ul>'+c.filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
 }
@@ -955,7 +1004,10 @@ async function loadFavs(force){
   const need=ids.filter(id=>force||!series[id]).map(id=>S.favs[id]);
   if(!need.length){renderPage();return}
   favLoading=true;setBusy(1);renderPage();
-  try{await Promise.all([fetchHourly(need.filter(s=>!isCA(s))),fetchDailyCA(need.filter(isCA)),fetchMedians(need.filter(s=>!isCA(s)))])}catch(e){}
+  try{
+    const files=await regionFiles([...new Set(need.map(s=>s.r))],force);
+    if(await useFiles(files)){const only=new Set(need.map(s=>s.id));for(const f of files)readFile(f,only)}
+    else await Promise.all([fetchHourly(need.filter(s=>!isCA(s))),fetchDailyCA(need.filter(isCA)),fetchMedians(need.filter(s=>!isCA(s)))])}catch(e){}
   favLoading=false;setBusy(-1);renderPage();
 }
 function renderPage(){
@@ -975,7 +1027,7 @@ function renderPage(){
 const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version ${APP_VERSION} (limited release) · Buddy Climber · <a href="whats-new.html" target="_blank" rel="noopener">What’s new</a></p>
 <p>SNOTEL snow depth, new snow, SWE and temperature with NWS 7-day snow forecasts, for backcountry skiers, climbers and anyone heading into the mountains.</p>
 <h3>Data sources</h3><ul>
-<li>US stations and 1991–2020 medians: USDA NRCS SNOTEL network (Air &amp; Water Database REST API).</li>
+<li>US stations and 1991–2020 medians: USDA NRCS SNOTEL network (Air &amp; Water Database REST API), copied about every hour to Snow Buddy’s own files so the app also works where, or when, NRCS can’t be reached.</li>
 <li>BC and Alberta snow pillows: the same NRCS database, which carries them as daily readings. (The Android app reads the BC River Forecast Centre and Alberta River Basins services directly; browsers are not allowed to call those.)</li>
 <li>Forecasts: NOAA National Weather Service (US); Environment Canada GEM models via Open-Meteo.com (Canada), and Open-Meteo model snowfall where NWS gives no amount (CC BY 4.0).</li>
 <li>Forecast map layers: NWS National Digital Forecast Database snowfall; Environment and Climate Change Canada HRDPS snowfall and snow radar (MSC GeoMet, Open Government Licence – Canada); NEXRAD radar tiles from the Iowa Environmental Mesonet (Iowa State University).</li>
@@ -1089,6 +1141,10 @@ function drawBars(f){
 function niceStep(r){const raw=r/4||1,m=10**Math.floor(Math.log10(raw)),n=raw/m;return m*(n<1.5?1:n<3?2:n<7?5:10)}
 
 async function loadHistory(s){
+  const fs=await regionFiles([s.r]),f=await useFiles(fs)?fs[0].daily[s.id]:null;
+  if(f){const n=31,no=Array(n).fill(null),t0=parseT(f.b),pk=f.peak;
+    return{dates:no.map((_,i)=>new Date(t0+i*D).toISOString().slice(0,10)),swe:f.WTEQ||no,sweMed:f.mWTEQ||no,depth:f.SNWD||no,depthMed:f.mSNWD||no,temp:f.TOBS||no,
+      peak:pk&&pk.value!=null?pk.value:null,peakDate:pk&&pk.month?MON[pk.month-1]+' '+pk.day:null}}
   const now=new Date(),b=dstr(addDays(now,-30));   /* the last 30 daily readings (today's arrives tomorrow) */
   const d=await getJSON(API+'data?stationTriplets='+s.id+'&elements=WTEQ,SNWD,TOBS&duration=DAILY&beginDate='+b+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
   const rec=d[0];if(!rec)throw new Error('No history for '+s.n);
