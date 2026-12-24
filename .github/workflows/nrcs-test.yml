@@ -1,0 +1,18 @@
+# Test only: can GitHub's servers reach NRCS and download everything Snow Buddy needs?
+# Changes nothing in the app. Runs when these files are pushed, or by hand from the Actions tab.
+name: NRCS reach test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/nrcs-test.yml
+      - .github/scripts/nrcs-test.mjs
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: node .github/scripts/nrcs-test.mjs
