@@ -1,4 +1,6 @@
 // Usage: node snow-data.mjs <folder>. Writes <region>.json for each state/province, plus index.json.
+// US states come from NRCS. BC and Alberta come straight from the provinces (canada.mjs), hourly;
+// NRCS's late daily copy of them is used only if that fails.
 // A region is written only if every request for it worked; otherwise its previous file is left in place.
 //
 // Region file: { v:1, t:<download time, ms>,
@@ -9,6 +11,7 @@
 import { writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
+import { canadaRegion } from './canada.mjs';
 
 const API = process.env.NRCS_API || 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/';
 const DIR = process.argv[2] || 'out';
@@ -83,6 +86,7 @@ try {
     if (x.latitude == null || x.longitude == null) continue;
     (by[x.stateCode] ??= []).push({ id: x.stationTriplet, n: String(x.name || '').trim(), r: x.stateCode, net: x.networkCode, e: Math.round(+x.elevation || 0), lat: +x.latitude, lon: +x.longitude, tz: x.dataTimeZone != null ? +x.dataTimeZone : -8 });
   }
+  for (const r of ['BC', 'AB']) by[r] ??= [];      // kept even if NRCS stops listing them
   const todo = Object.keys(by).sort();
   if (!todo.length) throw new Error('the station list is empty');
   let next = 0;
@@ -91,10 +95,18 @@ try {
       const r = todo[next++];
       by[r].sort((a, b) => a.n.localeCompare(b.n));
       try {
-        const f = await region(r, by[r]), s = JSON.stringify(f), gz = gzipSync(s).length;
+        let f = null, from = 'NRCS';
+        if (r === 'BC' || r === 'AB') {
+          try {
+            const c = await canadaRegion(r, { now, days: DAYS });
+            f = c.file; from = f.src + (c.note ? ` (${c.note})` : '');
+          } catch (e) { from = `NRCS daily, because ${r} direct failed: ${why(e)}`; }
+        }
+        f ??= await region(r, by[r]);
+        const s = JSON.stringify(f), gz = gzipSync(s).length;
         writeFileSync(join(DIR, r + '.json'), s);
         total += gz;
-        lines.push(`- ${r}: ${by[r].length} stations, ${Object.keys(f.hourly).length} hourly, ${Object.keys(f.daily).length} daily, ${Math.round(gz / 1000)} kB`);
+        lines.push(`- ${r}: ${f.stations.length} stations, ${Object.keys(f.hourly).length} hourly, ${Object.keys(f.daily).length} daily, ${Math.round(gz / 1000)} kB${r === 'BC' || r === 'AB' ? ', from ' + from : ''}`);
       } catch (e) { bad.push(r); lines.push(`- ${r}: FAILED, previous file kept: ${why(e)}`); }
     }
   }));

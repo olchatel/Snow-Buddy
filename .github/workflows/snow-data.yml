@@ -1,4 +1,4 @@
-# Downloads SNOTEL data from NRCS every hour and publishes it to the "data" branch, one file per state or province.
+# Downloads SNOTEL data from NRCS, and BC and Alberta data from the provinces, every hour and publishes it to the "data" branch, one file per state or province.
 # The app reads those files, so it works from places that can't reach NRCS and keeps working when NRCS is down.
 # The data branch is replaced each time (always a single commit), so the repository doesn't grow.
 name: Snow data
@@ -11,6 +11,7 @@ on:
     paths:
       - .github/workflows/snow-data.yml
       - .github/scripts/snow-data.mjs
+      - .github/scripts/canada.mjs
 permissions:
   contents: write
   actions: write
@@ -27,7 +28,7 @@ jobs:
         run: |
           mkdir -p out
           if git fetch --depth=1 origin data; then git archive FETCH_HEAD | tar -x -C out; fi
-      - name: Download from NRCS
+      - name: Download from NRCS, BC and Alberta
         run: node .github/scripts/snow-data.mjs out
       - name: Publish to the data branch
         run: |
