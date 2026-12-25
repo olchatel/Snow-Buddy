@@ -105,6 +105,10 @@ main:not(.noside) #sideBtn svg{transform:rotate(180deg)}
 .btn.pri{background:var(--pri);color:#fff}
 .camimg{width:100%;border-radius:10px;margin:8px 0;display:block;background:var(--surf2);min-height:60px}
 #credits{left:10px;bottom:10px;z-index:860}
+.leaflet-bar a.loc{display:flex;align-items:center;justify-content:center;color:#333}.leaflet-bar a.loc svg{width:18px;height:18px}
+.leaflet-bar a.loc.on{color:#1E88E5}.leaflet-bar a.loc.wait svg{animation:locp 1s ease-in-out infinite}@keyframes locp{50%{opacity:.3}}
+#locMsg{right:56px;bottom:12px;z-index:860;max-width:min(300px,calc(100vw - 130px));padding:8px 12px;font-size:13px}
+@media(max-width:700px){#locMsg{bottom:52px}}
 #credBtn{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--surf);color:var(--ink);box-shadow:0 1px 6px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;padding:0}
 #credBtn svg{width:18px;height:18px}
 #credPop{position:absolute;left:0;bottom:40px;width:min(330px,calc(100vw - 30px));padding:10px 14px;font-size:12.5px}
@@ -244,6 +248,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surf2)}
     <div class="fl card" id="layers" hidden></div>
     <div class="fl card" id="card" hidden></div>
     <div class="fl card" id="player" hidden></div>
+    <div class="fl card" id="locMsg" role="status" hidden></div>
     <div class="fl" id="credits"><button id="credBtn" aria-expanded="false" aria-controls="credPop" title="Map credits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Map credits</span></button><div class="card" id="credPop" role="dialog" aria-label="Map credits" hidden></div></div>
     <button class="fl" id="sideBtn" aria-controls="side" aria-expanded="false" title="Show station list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span>Station list</span></button>
   </section>
@@ -285,7 +290,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.7';
+const APP_VERSION='0.9.8';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -294,8 +299,8 @@ function gcEvent(path,title){
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
 const WHATS_NEW={date:'December 25, 2026',items:[
-  'BC and Alberta snow stations are back, now hourly and straight from the provinces: about 160 BC stations instead of 55.',
-  'If a source stops updating, its stations stay on the map, faded, with the date of their last reading.']};
+  'New location button on the map, above + and −: shows where you are as a blue dot, follows you as you move, and names the nearest station.',
+  'Your location stays on your device: Snow Buddy never stores or sends it.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -638,8 +643,49 @@ const BASES={
   topo:{label:'Topo',make:()=>[L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc'})],cr:'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'},
   sat:{label:'Satellite',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Imagery © Esri'},
 };
+/* ---- my location: a blue dot that follows the device, and the nearest station. The position is never stored or sent anywhere. */
+let locG=null,locBtnEl=null,locWatch=null,locFix=null,locFirst=false;
+function locMsg(html,ms=8000){const m=$('locMsg');m.innerHTML=html||'';m.hidden=!html;clearTimeout(locMsg.t);if(html&&ms)locMsg.t=setTimeout(()=>m.hidden=true,ms)}
+function hav(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))}
+const kmTxt=k=>S.metric?(k<10?k.toFixed(1):Math.round(k))+' km':((k/1.609)<10?(k/1.609).toFixed(1):Math.round(k/1.609))+' mi';
+function locStop(){if(locWatch!=null)navigator.geolocation.clearWatch(locWatch);locWatch=null;locFix=null;locG.clearLayers();locBtnEl.classList.remove('on','wait');locMsg('')}
+function locNearest(){
+  const f=locFix;if(!f)return;let best=null;
+  for(const s of stations){const d=hav(f.lat,f.lon,s.lat,s.lon);if(!best||d<best.d)best={s,d}}
+  if(!best||best.d>150){locMsg(stations.length?'No station of '+esc(RNAME[S.region]||'this area')+' near you. Choose your state or province in the menu at the top.':'');return}
+  locMsg(`Nearest station: <a href="#" id="locNear">${esc(best.s.n)}</a>, ${kmTxt(best.d)} away`);
+  $('locNear').onclick=e=>{e.preventDefault();locMsg('');openDetail(best.s.id)};
+}
+function locFound(p){
+  const {latitude:lat,longitude:lon,accuracy:acc}=p.coords;locFix={lat,lon};locBtnEl.classList.remove('wait');locBtnEl.classList.add('on');
+  locG.clearLayers();
+  L.circle([lat,lon],{pane:'loc',radius:acc,color:'#1E88E5',weight:1,opacity:.5,fillOpacity:.12,interactive:false}).addTo(locG);
+  L.circleMarker([lat,lon],{pane:'loc',radius:7,color:'#fff',weight:2.5,fillColor:'#1E88E5',fillOpacity:1})
+    .bindTooltip('You are here (± '+(S.metric?Math.round(acc)+' m':Math.round(acc*3.281)+' ft')+')').addTo(locG);
+  if(locFirst){locFirst=false;map.setView([lat,lon],Math.max(map.getZoom(),10));locNearest();gcEvent('/event/locate','Show my location')}
+}
+function locFail(e){
+  locStop();
+  locMsg(e&&e.code===1?'Location is blocked for this site. Allow it in your browser’s site settings (the icon left of the address), then try again.'
+    :'Couldn’t find your location. Try again, ideally with Wi-Fi or GPS on.',12000);
+}
+function locate(){
+  if(!navigator.geolocation||!window.isSecureContext){locMsg('Your location isn’t available in this copy of the app. It works in the installed app and at olchatel.github.io/Snow-Buddy.',10000);return}
+  if(locWatch!=null){   /* on: bring the dot back into view, or turn off if it's already in view */
+    if(locFix&&!map.getBounds().pad(-.1).contains([locFix.lat,locFix.lon])){map.setView([locFix.lat,locFix.lon],Math.max(map.getZoom(),10));locNearest()}
+    else locStop();
+    return}
+  locFirst=true;locBtnEl.classList.add('wait');locMsg('Finding your location…',0);
+  locWatch=navigator.geolocation.watchPosition(locFound,locFail,{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
+}
 function initMap(){
   map=L.map('map',{zoomSnap:.5,worldCopyJump:true,attributionControl:false,zoomControl:false});L.control.zoom({position:'bottomright'}).addTo(map);
+  map.createPane('loc');map.getPane('loc').style.zIndex=650;locG=L.layerGroup().addTo(map);
+  const Loc=L.Control.extend({options:{position:'bottomright'},onAdd(){const d=L.DomUtil.create('div','leaflet-bar');
+    locBtnEl=L.DomUtil.create('a','loc',d);locBtnEl.href='#';locBtnEl.title='Show my location';locBtnEl.setAttribute('role','button');locBtnEl.setAttribute('aria-label','Show my location');
+    locBtnEl.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.5" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>';
+    L.DomEvent.disableClickPropagation(d);L.DomEvent.on(locBtnEl,'click',e=>{L.DomEvent.preventDefault(e);locate()});return d}});
+  new Loc().addTo(map);
   map.createPane('rast');map.getPane('rast').style.zIndex=350;
   map.createPane('avy');map.getPane('avy').style.zIndex=380;
   rasterG=L.layerGroup().addTo(map);avyG=L.layerGroup().addTo(map);camG=L.layerGroup().addTo(map);resG=L.layerGroup().addTo(map);markerG=L.layerGroup().addTo(map);
