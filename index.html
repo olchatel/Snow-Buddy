@@ -290,7 +290,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.8';
+const APP_VERSION='0.9.9';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -299,8 +299,7 @@ function gcEvent(path,title){
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
 const WHATS_NEW={date:'December 25, 2026',items:[
-  'New location button on the map, above + and −: shows where you are as a blue dot, follows you as you move, and names the nearest station.',
-  'Your location stays on your device: Snow Buddy never stores or sends it.']};
+  'New base map: USGS Topo, the official US topographic map with contours, trails and place names. Choose it under Layers (US only).']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -640,7 +639,8 @@ const BASES={
   street:{label:'Street',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},
   light:{label:'Light gray',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16})],cr:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},
   terrain:{label:'Gray terrain',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16})],cr:'Tiles © Esri'},
-  topo:{label:'Topo',make:()=>[L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc'})],cr:'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'},
+  topo:{label:'OpenTopoMap',make:()=>[L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc'})],cr:'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'},
+  usgs:{label:'USGS Topo',make:()=>[L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:18})],cr:'USGS The National Map (public domain)'},
   sat:{label:'Satellite',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Imagery © Esri'},
 };
 /* ---- my location: a blue dot that follows the device, and the nearest station. The position is never stored or sent anywhere. */
