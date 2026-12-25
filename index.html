@@ -290,7 +290,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.10';
+const APP_VERSION='0.9.11';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -299,7 +299,8 @@ function gcEvent(path,title){
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
 const WHATS_NEW={date:'December 25, 2026',items:[
-  'Two base maps now: USGS Topo (the new default, US only) and OpenTopoMap (worldwide: use it for BC and Alberta). The Esri street, gray and satellite maps are gone.']};
+  'The map now switches to OpenTopoMap by itself when you choose BC or Alberta (USGS Topo covers only the US), and back to USGS Topo for a US state.',
+  'If you pick a map yourself under Layers, Snow Buddy keeps your choice.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'usgs',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -309,6 +310,17 @@ const S=Object.assign(JSON.parse(JSON.stringify(DEF)),store.get('sb2',{}));
 for(const k of ['snow','fcl'])S[k]=Object.assign({},DEF[k],S[k]||{});
 if(!RNAME[S.region])S.region='ID';
 const save=()=>store.set('sb2',S);
+/* USGS Topo covers only the US: BC and Alberta switch to OpenTopoMap, and a US state switches back,
+   unless the person picked a map in between (that clears baseAuto). "All West" keeps the current map. */
+function autoBase(){
+  const ca=S.region==='BC'||S.region==='AB';
+  if(ca&&S.base==='usgs'){S.base='topo';S.baseAuto=true}
+  else if(!ca&&S.region!=='*'&&S.baseAuto&&S.base==='topo'){S.base='usgs';S.baseAuto=false}
+  else return false;
+  save();return true;
+}
+if(S.base!=='usgs'&&S.base!=='topo')S.base='usgs';   /* the Esri maps were removed in 0.9.10 */
+autoBase();
 const pad=n=>String(n).padStart(2,'0');
 const dstr=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
@@ -985,7 +997,7 @@ function renderLayers(){
   if(t==='new')h+=radarSec(S.nRadar)+`<div class="sec"><p class="note">Webcams and avalanche zones are switched on and off in the bar above the map.</p></div>`;
   p.innerHTML=h;
   p.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const g=b.dataset.g,v=b.dataset.v;
-    if(g==='base'){S.base=v;setBase()}if(g==='src')S.snow.src=v;if(g==='field')S.snow.field=v;if(g==='ech')S.fcl.ecccH=+v;if(g==='rm')S.fcl.radarMode=v;
+    if(g==='base'){S.base=v;S.baseAuto=false;setBase()}if(g==='src')S.snow.src=v;if(g==='field')S.snow.field=v;if(g==='ech')S.fcl.ecccH=+v;if(g==='rm')S.fcl.radarMode=v;
     save();renderLayers();renderAll()});
   const bind=(id,fn)=>{const e=$(id);if(e)e.onchange=()=>{fn(e);save();renderLayers();renderStrip();renderAll()}};
   bind('snOn',e=>S.snow.on=e.checked);bind('stOn2',e=>S.stOn=e.checked);bind('ecOn',e=>S.fcl.eccc=e.checked);bind('ndOn',e=>S.fcl.noaa=e.checked);bind('raOn',e=>{if(S.tab==='new')S.nRadar=e.checked;else S.fcl.radar=e.checked});bind('raAn',e=>S.fcl.anim=e.checked);
@@ -1272,7 +1284,7 @@ function setTab(t,user){
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab,true));
 $('region').innerHTML=REGIONS.map(([c,n])=>`<option value="${c}">${esc(n)}</option>`).join('');
 $('region').value=S.region;
-$('region').onchange=async e=>{S.region=e.target.value;save();gcEvent('region-'+S.region,'Region: '+(RNAME[S.region]||S.region));outlooks={};fcRegion=null;stations=[];await loadRegion();if(S.tab==='fc')loadForecast(true)};
+$('region').onchange=async e=>{S.region=e.target.value;save();if(autoBase()){setBase();if(!$('layers').hidden)renderLayers()}gcEvent('region-'+S.region,'Region: '+(RNAME[S.region]||S.region));outlooks={};fcRegion=null;stations=[];await loadRegion();if(S.tab==='fc')loadForecast(true)};
 $('units').onclick=()=>{S.metric=!S.metric;save();$('units').textContent=S.metric?'Metric units':'US units';rasterKey='';renderAll();if(dId)renderDTab()};
 $('units').textContent=S.metric?'Metric units':'US units';
 $('refresh').onclick=async()=>{if(S.tab==='fc'){await loadForecast(true)}else if(S.tab==='fav'){loadFavs(true)}else{await loadRegion(true)}if(S.tab==='new'&&S.avy){avyAt=0;loadAvy()}};
