@@ -290,7 +290,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.9';
+const APP_VERSION='0.9.10';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -299,8 +299,8 @@ function gcEvent(path,title){
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
 const WHATS_NEW={date:'December 25, 2026',items:[
-  'New base map: USGS Topo, the official US topographic map with contours, trails and place names. Choose it under Layers (US only).']};
-const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
+  'Two base maps now: USGS Topo (the new default, US only) and OpenTopoMap (worldwide: use it for BC and Alberta). The Esri street, gray and satellite maps are gone.']};
+const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'usgs',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
   cams:true,avy:false,nRadar:false,resorts:false,favs:{},view:null,inview:false,sort:{},legend:true};
@@ -636,12 +636,8 @@ function showSlow(){const w=$('warn');const on=fcLoading&&fcState.slow>0&&S.tab=
 /* ================================================================ map */
 let map,baseL,rasterG,markerG,resG,avyG,camG,rasterKey='',radarTimer=null,radarFrames=[],radarIdx=0,radarPlaying=true;
 const BASES={
-  street:{label:'Street',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},
-  light:{label:'Light gray',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16})],cr:'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'},
-  terrain:{label:'Gray terrain',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16})],cr:'Tiles © Esri'},
-  topo:{label:'OpenTopoMap',make:()=>[L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc'})],cr:'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'},
   usgs:{label:'USGS Topo',make:()=>[L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:18})],cr:'USGS The National Map (public domain)'},
-  sat:{label:'Satellite',make:()=>[L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18})],cr:'Imagery © Esri'},
+  topo:{label:'OpenTopoMap',make:()=>[L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc'})],cr:'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'},
 };
 /* ---- my location: a blue dot that follows the device, and the nearest station. The position is never stored or sent anywhere. */
 let locG=null,locBtnEl=null,locWatch=null,locFix=null,locFirst=false;
@@ -696,7 +692,8 @@ function initMap(){
   map.on('moveend',()=>{const c=map.getCenter();S.view={c:[+c.lat.toFixed(4),+c.lng.toFixed(4)],z:map.getZoom()};save();if(S.inview)renderTable()});
   map.on('click',()=>hideCard());
 }
-function setBase(){if(baseL)map.removeLayer(baseL);const b=BASES[S.base]||BASES.street;baseL=L.layerGroup(b.make()).addTo(map);updateCredits()}
+function setBase(){if(baseL)map.removeLayer(baseL);if(!BASES[S.base]){S.base='usgs';save()}   /* Esri maps were removed in 0.9.10 */
+  const b=BASES[S.base];baseL=L.layerGroup(b.make()).addTo(map);updateCredits()}
 function fitRegion(){if(!map||!stations.length)return;map.fitBounds(stations.map(s=>[s.lat,s.lon]),{padding:[30,30],maxZoom:9})}
 /* Any ArcGIS MapServer export or bbox URL as 256-px Web-Mercator tiles */
 const BBoxLayer=L.TileLayer.extend({getTileUrl(c){const z=c.z,sz=256,a=L.CRS.EPSG3857.project(this._map.unproject([c.x*sz,c.y*sz],z)),b=L.CRS.EPSG3857.project(this._map.unproject([(c.x+1)*sz,(c.y+1)*sz],z));
@@ -1089,7 +1086,7 @@ const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version
 <li>Resort uphill policies: USA Skimo’s resort uphill policies list (usaskimo.org) for the US, and Ski Mountaineering Competition Canada’s list of ski areas with published uphill routes (smcc.ski) for Canada; resort locations from OpenStreetMap. Where a resort has a camera in Snow Buddy’s webcam list, that list’s uphill policy is used. Policies change: always check the resort’s own page.</li>
 <li>Avalanche forecasts: US avalanche centers via the National Avalanche Center’s avalanche.org map layer; Avalanche Canada and its partners. The map shows each zone’s overall rating only; always read the full forecast.</li>
 <li>Webcams: each camera belongs to its owner (credited on its card); images are shown only with the owner’s permission.</li>
-<li>Maps: Leaflet; Esri; © OpenStreetMap contributors; OpenTopoMap (CC-BY-SA).</li></ul>
+<li>Maps: Leaflet; OpenTopoMap (© OpenStreetMap contributors, SRTM; CC-BY-SA); USGS The National Map (public domain).</li></ul>
 <h3>How “new snow” is computed</h3><p>SNOTEL reports hourly snow depth. Snow Buddy smooths it with a 7-hour running median and adds up every rise of 1" or more, letting the baseline follow settling and melt. It’s an estimate, not a measured snowboard value. Canadian pillows are handled the same way; pillows without a depth sensor (all of Alberta’s, some of BC’s) use SWE × 10, and their depth (marked ~) is SWE ÷ 0.30. If only NRCS’s daily copy is available, new snow is the sum of daily rises.</p>
 <h3>Usage counts</h3><p>Snow Buddy counts visits and a few actions (which tab, which state or province, station pages opened, installed app or browser, and the version) with GoatCounter. It sets no cookies and collects nothing that identifies you. Ad blockers may stop the count, which is fine.</p>
 <h3>Not in the web version</h3><p>New-snow alerts (phone notifications) stay in the Android app.</p>
