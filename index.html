@@ -285,7 +285,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.6';
+const APP_VERSION='0.9.7';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -293,9 +293,9 @@ function gcEvent(path,title){
   if(window.goatcounter&&window.goatcounter.count)go();
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
-const WHATS_NEW={date:'December 24, 2026',items:[
-  'Snow Buddy now works from places that can’t reach the US snow database directly, such as Europe.',
-  'If that database goes down, you still see the last readings, with their time.']};
+const WHATS_NEW={date:'December 25, 2026',items:[
+  'BC and Alberta snow stations are back, now hourly and straight from the provinces: about 160 BC stations instead of 55.',
+  'If a source stops updating, its stations stay on the map, faded, with the date of their last reading.']};
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'street',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -314,6 +314,7 @@ const H=3600e3,D=864e5;
 const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],DOWL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fmtLast(t,tz){if(t==null)return'—';const d=new Date(t),now=new Date(Date.now()+tz*H);let h=d.getUTCHours();const ap=h<12?'am':'pm';h=h%12||12;
   const same=d.getUTCFullYear()===now.getUTCFullYear()&&d.getUTCMonth()===now.getUTCMonth()&&d.getUTCDate()===now.getUTCDate();
+  if(now-d>6*D)return MON[d.getUTCMonth()]+' '+d.getUTCDate();   /* an old reading shows its date, not just a weekday */
   return(same?'':DOW[d.getUTCDay()]+' ')+h+ap}
 
 /* ================================================================ units */
@@ -376,14 +377,16 @@ async function fetchHourly(list,onPart){
     onPart&&onPart();
   });
 }
-/* Canadian pillows reach the browser only through NRCS, as daily values (with the median) */
+/* Canadian pillows normally come hourly from the provinces, through Snow Buddy's own data files.
+   Straight from the browser they can only come through NRCS, as daily values that arrive late, so that path asks for 30 days. */
+const CA_DAYS=30;
 function setDailyCA(id,d,w,t){let est=false,basis=null;
   if(!d.length&&w.length){est=true;d=w.map(([t,v])=>[t,v/.3]);basis=w.map(([t,v])=>[t,v*10])}
   series[id]={d,w,t,ws:[],wd:[],daily:true,est,basis}}
 async function fetchDailyCA(list,onPart){
   const now=new Date();
   await pool(chunk(list.map(s=>s.id),60),4,async ids=>{
-    const d=await getJSON(API+'data?stationTriplets='+ids.join(',')+'&elements=SNWD,WTEQ,TOBS&duration=DAILY&beginDate='+dstr(addDays(now,-12))+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
+    const d=await getJSON(API+'data?stationTriplets='+ids.join(',')+'&elements=SNWD,WTEQ,TOBS&duration=DAILY&beginDate='+dstr(addDays(now,-CA_DAYS))+'&endDate='+dstr(now)+'&centralTendencyType=MEDIAN');
     for(const rec of d){const x=els(rec),w=vals(x.WTEQ);
       setDailyCA(rec.stationTriplet,vals(x.SNWD),w,vals(x.TOBS));
       setMed(rec.stationTriplet,x.WTEQ)}
@@ -431,9 +434,13 @@ function readFile(f,only){
     const hv=k=>{const e=h&&h[k];if(!e)return[];const t0=parseT(e.b);return e.v.map((v,i)=>[t0+i*H,v]).filter(x=>x[1]!=null)};
     const dv=(k,n)=>{const a=d&&d[k];if(!a)return[];const t0=parseT(d.b);return a.map((v,i)=>[t0+i*D,v]).filter(x=>x[1]!=null&&x[0]>=day0-n*D)};
     delete med[s.id];delete series[s.id];
-    const w=dv('WTEQ',isCA(s)?12:4),l=w[w.length-1];
-    if(l)med[s.id]={swe:l[1],med:d.mWTEQ?.[Math.round((l[0]-parseT(d.b))/D)]??null,date:new Date(l[0]).toISOString().slice(0,10)};
-    if(isCA(s)){if(d)setDailyCA(s.id,dv('SNWD',12),w,dv('TOBS',12))}
+    const w=dv('WTEQ',isCA(s)?CA_DAYS:4),hw=isCA(s)?hv('WTEQ'):[];
+    const l=hw.length?hw[hw.length-1]:w[w.length-1];   /* Canada: the latest hourly SWE against that day's median */
+    if(l)med[s.id]={swe:l[1],med:d?.mWTEQ?.[Math.floor((l[0]-parseT(d.b))/D)]??null,date:new Date(l[0]).toISOString().slice(0,10)};
+    if(isCA(s)&&h){const ww=hv('WTEQ');let dd=hv('SNWD'),est=false,basis=null;   /* pillows without a depth sensor, as in setDailyCA */
+      if(!dd.length&&ww.length){est=true;dd=ww.map(([t,v])=>[t,v/.3]);basis=ww.map(([t,v])=>[t,v*10])}
+      series[s.id]={d:dd,w:ww,t:hv('TOBS'),ws:[],wd:[],daily:false,est,basis}}
+    else if(isCA(s)){if(d)setDailyCA(s.id,dv('SNWD',CA_DAYS),w,dv('TOBS',CA_DAYS))}
     else if(h)series[s.id]={d:hv('SNWD'),w:hv('WTEQ'),t:hv('TOBS'),ws:hv('WSPDV'),wd:hv('WDIRV'),daily:false};
   }
 }
@@ -460,7 +467,7 @@ function snap(s,days){
   const m=med[s.id];
   return{acc:accumulation(sr.basis||sr.d,since,sr.daily),depth:lastOf(sr.d)?.[1]??null,swe:lastOf(sr.w)?.[1]??null,temp:lastOf(sr.t)?.[1]??null,
     wind:recent(sr.ws),wdir:recent(sr.wd),last,est:!!sr.est,daily:sr.daily,
-    pct:m&&m.med>0&&m.swe!=null?Math.round(m.swe/m.med*100):null,med:m?.med??null,old:Date.now()+s.tz*H-last>(sr.daily?7:3)*D};  /* Canadian daily pillow data reaches NRCS 2–4 days late */
+    pct:m&&m.med>0&&m.swe!=null?Math.round(m.swe/m.med*100):null,med:m?.med??null,old:Date.now()+s.tz*H-last>(sr.daily?7:3)*D};  /* NRCS's daily Canadian values arrive days late */
 }
 
 /* details of the last completed loads, shown in the ⓘ popup; the bar above the map shows only "Updated <time>" */
@@ -865,10 +872,11 @@ async function renderLegend(){
   L_.innerHTML=h;
   if(S.tab==='pack'&&S.snow.on&&S.snow.src!=='caldas'){try{const it=await snodasLegend(S.snow.field);const el=$('sleg');if(el)el.innerHTML=it.map(i=>`<div class="lr"><img src="${i.img}" alt="" width="16" height="11">${esc(i.label)}${/^\d/.test(i.label)?' in':''}</div>`).join('')}catch(e){const el=$('sleg');if(el)el.innerHTML='<div class="note">Legend unavailable</div>'}}
 }
+function stCred(){const r=S.region;return 'Stations: USDA NRCS'+(r==='BC'||r==='*'?'; BC River Forecast Centre':'')+(r==='AB'||r==='*'?'; Alberta Environment and Protected Areas':'')}
 function updateCredits(){
   const c=[BASES[S.base]?.cr];
-  if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push('Stations: USDA NRCS');if(S.resorts)c.push('Resort uphill policies: USA Skimo (usaskimo.org); Skimo Canada (smcc.ski)')}
-  if(S.tab==='new'){c.push('Stations: USDA NRCS');if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada');if(S.nRadar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
+  if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push(stCred());if(S.resorts)c.push('Resort uphill policies: USA Skimo (usaskimo.org); Skimo Canada (smcc.ski)')}
+  if(S.tab==='new'){c.push(stCred());if(S.cams)c.push('Webcams: each owner');if(S.avy)c.push('Avalanche: avalanche.org; Avalanche Canada');if(S.nRadar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   if(S.tab==='fc'){c.push('Forecasts: NOAA NWS; models via Open-Meteo');if(S.fcl.eccc)c.push('HRDPS: ECCC');if(S.fcl.noaa)c.push('NWS NDFD');if(S.fcl.radar)c.push(S.fcl.radarMode==='all'?'Radar: NEXRAD via Iowa Environmental Mesonet':'Radar: ECCC')}
   const d=[],st=INFO.st,fc=INFO.fc;
   if(st)d.push('Stations: Updated '+hmd(st.at)+(st.fails?` · ${st.fails} request${st.fails>1?'s':''} failed, Refresh to retry`:''));
@@ -1028,7 +1036,7 @@ const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version
 <p>SNOTEL snow depth, new snow, SWE and temperature with NWS 7-day snow forecasts, for backcountry skiers, climbers and anyone heading into the mountains.</p>
 <h3>Data sources</h3><ul>
 <li>US stations and 1991–2020 medians: USDA NRCS SNOTEL network (Air &amp; Water Database REST API), copied about every hour to Snow Buddy’s own files so the app also works where, or when, NRCS can’t be reached.</li>
-<li>BC and Alberta snow pillows: the same NRCS database, which carries them as daily readings. (The Android app reads the BC River Forecast Centre and Alberta River Basins services directly; browsers are not allowed to call those.)</li>
+<li>BC snow pillows and medians: BC River Forecast Centre (Ministry of Environment and Parks, BC Hydro and partners; Open Government Licence – British Columbia). Alberta snow pillows: Alberta Environment and Protected Areas (rivers.alberta.ca). Both copied hourly to Snow Buddy’s own files, as browsers can’t read them directly; NRCS’s daily copy is the backup.</li>
 <li>Forecasts: NOAA National Weather Service (US); Environment Canada GEM models via Open-Meteo.com (Canada), and Open-Meteo model snowfall where NWS gives no amount (CC BY 4.0).</li>
 <li>Forecast map layers: NWS National Digital Forecast Database snowfall; Environment and Climate Change Canada HRDPS snowfall and snow radar (MSC GeoMet, Open Government Licence – Canada); NEXRAD radar tiles from the Iowa Environmental Mesonet (Iowa State University).</li>
 <li>Snowpack map layers: NOAA NOHRSC (SNODAS); ECCC CaLDAS snow depth.</li>
@@ -1036,7 +1044,7 @@ const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version
 <li>Avalanche forecasts: US avalanche centers via the National Avalanche Center’s avalanche.org map layer; Avalanche Canada and its partners. The map shows each zone’s overall rating only; always read the full forecast.</li>
 <li>Webcams: each camera belongs to its owner (credited on its card); images are shown only with the owner’s permission.</li>
 <li>Maps: Leaflet; Esri; © OpenStreetMap contributors; OpenTopoMap (CC-BY-SA).</li></ul>
-<h3>How “new snow” is computed</h3><p>SNOTEL reports hourly snow depth. Snow Buddy smooths it with a 7-hour running median and adds up every rise of 1" or more, letting the baseline follow settling and melt. It’s an estimate, not a measured snowboard value. Canadian pillows come in as daily readings, so their new snow is the sum of daily rises; pillows without a depth sensor use SWE × 10, and their depth (marked ~) is SWE ÷ 0.30.</p>
+<h3>How “new snow” is computed</h3><p>SNOTEL reports hourly snow depth. Snow Buddy smooths it with a 7-hour running median and adds up every rise of 1" or more, letting the baseline follow settling and melt. It’s an estimate, not a measured snowboard value. Canadian pillows are handled the same way; pillows without a depth sensor (all of Alberta’s, some of BC’s) use SWE × 10, and their depth (marked ~) is SWE ÷ 0.30. If only NRCS’s daily copy is available, new snow is the sum of daily rises.</p>
 <h3>Usage counts</h3><p>Snow Buddy counts visits and a few actions (which tab, which state or province, station pages opened, installed app or browser, and the version) with GoatCounter. It sets no cookies and collects nothing that identifies you. Ad blockers may stop the count, which is fine.</p>
 <h3>Not in the web version</h3><p>New-snow alerts (phone notifications) stay in the Android app.</p>
 <p class="warnp">Do your own research and risk assessment. Check your regional avalanche forecast before entering the backcountry.</p></div>`;

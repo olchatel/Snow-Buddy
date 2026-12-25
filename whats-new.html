@@ -37,7 +37,17 @@ footer{color:var(--mute);font-size:14px;margin-top:24px}
 
 <!-- Newest version first. Keep the top entry in step with APP_VERSION and WHATS_NEW in index.html. -->
 <section class="rel">
-  <h2>Version 0.9.6<span class="tag">Latest</span></h2>
+  <h2>Version 0.9.7<span class="tag">Latest</span></h2>
+  <div class="d">December 25, 2026</div>
+  <ul>
+    <li><b>BC and Alberta stations are back, hourly.</b> The US database stopped receiving BC readings on December 10, so BC stations vanished from the map. Snow Buddy now reads BC and Alberta straight from the BC River Forecast Centre and Alberta Environment, every hour, like the Android app does.</li>
+    <li><b>Many more BC stations.</b> About 160 BC snow pillows instead of 55, with hourly new snow and “% of median” from BC’s own records. Alberta pillows measure only water content, so their depth is an estimate (marked ~).</li>
+    <li><b>No more empty map.</b> If a source stops updating, its stations stay on the map, faded, and their panel shows the date of the last reading.</li>
+  </ul>
+</section>
+
+<section class="rel">
+  <h2>Version 0.9.6</h2>
   <div class="d">December 24, 2026</div>
   <ul>
     <li><b>Works from more places.</b> The US snow database (NRCS) can’t be reached from some connections, for example in Europe. Snow Buddy now makes its own copy of the readings about every hour and loads that instead.</li>
