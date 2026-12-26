@@ -290,7 +290,7 @@ const CAMS=[{"name": "Brundage Snow Cam", "state": "ID", "lat": 45.00608, "lon":
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-const APP_VERSION='0.9.11';
+const APP_VERSION='0.9.12';
 /* anonymous usage counts (GoatCounter: no cookies, no personal data); only on the hosted https copy */
 function gcEvent(path,title){
   if(location.protocol!=='https:')return;
@@ -298,9 +298,7 @@ function gcEvent(path,title){
   if(window.goatcounter&&window.goatcounter.count)go();
   else{let n=0;const t=setInterval(()=>{if(window.goatcounter&&window.goatcounter.count){clearInterval(t);go()}else if(++n>40)clearInterval(t)},500)}
 }
-const WHATS_NEW={date:'December 25, 2026',items:[
-  'The map now switches to OpenTopoMap by itself when you choose BC or Alberta (USGS Topo covers only the US), and back to USGS Topo for a US state.',
-  'If you pick a map yourself under Layers, Snow Buddy keeps your choice.']};
+const WHATS_NEW={date:'December 25, 2026',items:[]};   /* empty: small fixes, no popup */
 const DEF={tab:'pack',region:'ID',days:2,fcDays:3,metric:false,base:'usgs',stOn:true,stField:'depth',
   snow:{on:true,src:'snodas',field:'depth',op:.7},
   fcl:{eccc:false,ecccH:24,ecccOp:.7,noaa:false,noaaOp:.7,radar:false,radarMode:'all',radarOp:.75,anim:false},
@@ -927,7 +925,7 @@ async function renderLegend(){
   L_.innerHTML=h;
   if(S.tab==='pack'&&S.snow.on&&S.snow.src!=='caldas'){try{const it=await snodasLegend(S.snow.field);const el=$('sleg');if(el)el.innerHTML=it.map(i=>`<div class="lr"><img src="${i.img}" alt="" width="16" height="11">${esc(i.label)}${/^\d/.test(i.label)?' in':''}</div>`).join('')}catch(e){const el=$('sleg');if(el)el.innerHTML='<div class="note">Legend unavailable</div>'}}
 }
-function stCred(){const r=S.region;return 'Stations: USDA NRCS'+(r==='BC'||r==='*'?'; BC River Forecast Centre':'')+(r==='AB'||r==='*'?'; Alberta Environment and Protected Areas':'')}
+function stCred(){const r=S.region;return 'Stations: USDA NRCS'+(r==='BC'||r==='*'?'; BC River Forecast Centre':'')+(r==='AB'||r==='*'?'; Government of Alberta (rivers.alberta.ca, not an official Government of Alberta product)':'')}
 function updateCredits(){
   const c=[BASES[S.base]?.cr];
   if(S.tab==='pack'){if(S.snow.on)c.push(S.snow.src==='caldas'?'Snow depth: ECCC CaLDAS (MSC GeoMet)':'Snow analysis: NOAA NOHRSC (SNODAS)');if(S.stOn)c.push(stCred());if(S.resorts)c.push('Resort uphill policies: USA Skimo (usaskimo.org); Skimo Canada (smcc.ski)')}
@@ -1091,7 +1089,7 @@ const ABOUT=`<div class="pg about"><h2>Snow Buddy</h2><p class="sub">Web version
 <p>SNOTEL snow depth, new snow, SWE and temperature with NWS 7-day snow forecasts, for backcountry skiers, climbers and anyone heading into the mountains.</p>
 <h3>Data sources</h3><ul>
 <li>US stations and 1991–2020 medians: USDA NRCS SNOTEL network (Air &amp; Water Database REST API), copied about every hour to Snow Buddy’s own files so the app also works where, or when, NRCS can’t be reached.</li>
-<li>BC snow pillows and medians: BC River Forecast Centre (Ministry of Environment and Parks, BC Hydro and partners; Open Government Licence – British Columbia). Alberta snow pillows: Alberta Environment and Protected Areas (rivers.alberta.ca). Both copied hourly to Snow Buddy’s own files, as browsers can’t read them directly; NRCS’s daily copy is the backup.</li>
+<li>BC snow pillows and medians: BC River Forecast Centre (Ministry of Environment and Parks, BC Hydro and partners; Open Government Licence – British Columbia). Alberta snow pillows: source Government of Alberta, Alberta Environment and Protected Areas (rivers.alberta.ca); used under the Government of Alberta’s terms for non-commercial use. Snow Buddy shows the readings in inches and estimates depth from water content; it is not an official Government of Alberta product and is not endorsed by it. Both copied hourly to Snow Buddy’s own files, as browsers can’t read them directly; NRCS’s daily copy is the backup.</li>
 <li>Forecasts: NOAA National Weather Service (US); Environment Canada GEM models via Open-Meteo.com (Canada), and Open-Meteo model snowfall where NWS gives no amount (CC BY 4.0).</li>
 <li>Forecast map layers: NWS National Digital Forecast Database snowfall; Environment and Climate Change Canada HRDPS snowfall and snow radar (MSC GeoMet, Open Government Licence – Canada); NEXRAD radar tiles from the Iowa Environmental Mesonet (Iowa State University).</li>
 <li>Snowpack map layers: NOAA NOHRSC (SNODAS); ECCC CaLDAS snow depth.</li>
@@ -1299,7 +1297,7 @@ if(!['pack','new','fc'].includes(S.tab))loadRegion();
 /* one-time "What's new" after an update: people who used an earlier version (they have saved settings) see it once */
 {const seen=store.get('sb2-ver',null);
  const done=()=>{store.set('sb2-ver',APP_VERSION);$('wn').hidden=true};
- if(seen!==APP_VERSION&&(seen!=null||HAD_PREFS)){
+ if(seen!==APP_VERSION&&(seen!=null||HAD_PREFS)&&WHATS_NEW.items.length){   /* a release with no items (small fixes) shows no popup */
    $('wnT').textContent='Snow Buddy updated to '+APP_VERSION;$('wnD').textContent=WHATS_NEW.date;
    $('wnL').innerHTML=WHATS_NEW.items.map(t=>`<li>${esc(t)}</li>`).join('');
    $('wn').hidden=false;$('wnOk').focus();
